@@ -23,7 +23,7 @@ HERE = Path(__file__).resolve().parent
 def cli():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--ssd-dir", required=True, help="existing local SSD directory, not /dev/...")
-    p.add_argument("--model-dir", help="folder containing the pinned Ouro-1.4B model")
+    p.add_argument("--model-dir", help="offline model folder, overrides OURO_MODEL_DIR in .env")
     p.add_argument("--out", default="ouro_results_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
     p.add_argument(
         "--serve",
