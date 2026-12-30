@@ -104,7 +104,16 @@ print("Arch", torch.cuda.get_arch_list())
 PY
 ```
 
-首次运行会从 Hugging Face 下载约 2.87 GB 的固定版本权重。若服务器无法访问外网，可先按 [README 的权重准备说明](README.md) 准备好 `config.json` 和 `model.safetensors`，再给第 6 步的命令追加 `--model-dir /实际模型目录`。
+首次运行时，程序会在**运行命令的当前目录**下创建 `./Ouro-1.4B/`，把 `config.json` 和 `model.safetensors` 下载到这里。按本指南克隆后，默认路径是 `~/ouro-ssd-exp12/Ouro-1.4B/`。请在当前目录所在的文件系统为约 2.87 GB 的模型预留空间。`--ssd-dir` 只指定磁盘实验的临时目录。
+
+第 6 步会自动准备模型。也可以提前下载并查看文件位置，无需启动训练。
+
+```bash
+python3 -c 'from ouro_model import files; files(None)'
+ls -lh ./Ouro-1.4B/config.json ./Ouro-1.4B/model.safetensors
+```
+
+后续运行复用已有文件，只补下载缺失项。离线服务器可按 [README 的权重准备说明](README.md) 把两个文件复制到 `./Ouro-1.4B/`。若文件在其他目录，给第 6 步的命令追加 `--model-dir /实际模型目录` 即可。
 
 ## 5. 先验证目录与直接读写
 
