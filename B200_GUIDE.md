@@ -1,6 +1,20 @@
 # 在 B200 上跑完 Ouro 实验并查看报告
 
-本指南适用于 Linux、Bash 和单张 NVIDIA B200。按顺序执行，只有第一步和最后打开浏览器在自己电脑上完成。服务器终端中请保持同一会话，以便复用 Python 环境和 `SSD_DIR`。
+适用于 Linux、Bash 和单张 NVIDIA B200。模型目录和 SSD 测试目录保存在仓库根目录的 `.env`。换终端后，进入仓库并激活原来的 Python 环境即可，无需再次输入路径。
+
+**已设置模型目录的用户**只需要在服务器的仓库目录更新一次并按提示输入 SSD 目录。
+
+```bash
+git pull --ff-only
+python3 -m pip install -r requirements.txt
+python3 run_b200.py --configure-ssd
+```
+
+**以后每次运行**只需这一条命令。报告服务启动后，通过 SSH 或 VS Code 转发的 8765 端口打开 [可视化报告](http://127.0.0.1:8765/)。
+
+```bash
+python3 run_b200.py --full
+```
 
 **完整实验**包含 4 个配置，每个配置独立运行 3 次。每次预热 3 步、正式计时 20 步，另采集 1 步详细时间线。默认压力组的临时文件最大约 6 GiB，建议目标盘预留 10 GiB。全部配置成功时，三次合计向文件系统写入约 141 GiB，不含模型下载及日志。
 
@@ -10,6 +24,12 @@
 
 ```bash
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@server
+```
+
+如果已经配置好目录、仓库位于 `~/ouro-ssd-exp12` 且使用仓库里的 `.venv`，也可以每次从本机执行下面这一条命令，同时建立端口转发并运行完整实验。按实际情况替换用户名、服务器和 Python 路径。已通过上面的命令登录时，直接在服务器运行 `python3 run_b200.py --full` 即可。
+
+```bash
+ssh -t -o ExitOnForwardFailure=yes -L 127.0.0.1:8765:127.0.0.1:8765 user@server 'cd ~/ouro-ssd-exp12 && .venv/bin/python run_b200.py --full'
 ```
 
 使用 VS Code Remote SSH 时，可直接在远程终端执行下面的步骤。报告生成后，在 **Ports → Forward a Port** 输入 `8765`。如果集群的登录节点与计算节点分开，端口转发的目标应是实际运行报告服务的计算节点。
@@ -60,13 +80,11 @@ nvme2n1      disk  7.6T    0 nvme
 | FSTYPE | 常见本地文件系统有 ext4、XFS。避开 tmpfs、NFS、Ceph、Lustre 和容器的 overlay 层 |
 | MOUNTPOINTS | 传给程序的是挂载点下可写的目录，例如 `/data/alice`。不要传 `/dev/nvme1n1` |
 
-输入已存在的候选目录。可以输入分配给你的个人目录，无需对整个挂载点有写权限。
+可用下面两条命令核对候选目录。把 `/data/alice` 换成自己的目录。第 5 步会把最终选择写进 `.env`。
 
 ```bash
-read -r -p "本地 SSD 上可写目录的绝对路径: " SSD_DIR
-export SSD_DIR
-findmnt -T "$SSD_DIR" -o SOURCE,TARGET,FSTYPE
-df -hT "$SSD_DIR"
+findmnt -T /data/alice -o SOURCE,TARGET,FSTYPE
+df -hT /data/alice
 ```
 
 检查 `SOURCE` 和 `TARGET` 是否与所选数据盘一致。例如 `/data/alice` 对应 `/dev/nvme1n1p1` 挂在 `/data`。若预期的数据盘落到了系统根目录 `/`，先核实是否挂载成功。容器里看不到底层盘时，依据集群分配的本地 NVMe 挂载信息确认后再测试。尽量选择没有其他作业同时使用的数据盘。
@@ -114,7 +132,7 @@ python3 ouro_model.py --configure --download
 
 程序将路径写入仓库根目录 `.env` 的 `OURO_MODEL_DIR`，再检查两个文件。缺失时只补下载缺失项，首次完整下载约 2.87 GB。更改路径不会自动移动旧模型。`.env` 不随 Git 提交。如需手动设置，可参考 [.env.example](.env.example)。
 
-后续直接跑第 6 步即可。整套实验和独立运行的 Exp 1 都会读取同一份 `.env`，无需导出变量或传模型路径。Exp 2 不加载模型，磁盘测试继续使用第 3 步选定的 `SSD_DIR`。
+已经设置过模型路径时，可以跳过这次配置。整套实验和独立运行的 Exp 1 都会读取同一份 `.env`。Exp 2 不加载模型，磁盘测试使用第 5 步设置的 `SSD_DIR`。
 
 ```bash
 # 只查看当前配置的模型目录
@@ -123,43 +141,32 @@ python3 ouro_model.py
 
 只更新路径可用 `python3 ouro_model.py --configure`。离线运行时，预先把两个文件放入该目录。若临时追加 `--model-dir /实际模型目录`，这次实验会优先使用指定目录，缺失文件时直接报错。没有 `.env` 时仍默认使用启动目录下的 `./Ouro-1.4B/`。
 
-## 5. 先验证目录与直接读写
+## 5. 保存 SSD 目录并验证直接读写
 
-下面的检查使用仓库自己的 I/O 模块。它会在指定目录临时写入 2 MiB，读回校验后释放空间。若出现报错，请先解决目录权限、可用空间或直接 I/O 支持问题。
-
-```bash
-python3 - "${SSD_DIR:?请先按第 3 步选择 SSD 目录}" <<'PY'
-import shutil
-import sys
-from pathlib import Path
-from direct_io import Scratch, buffer, filesystem
-
-folder = Path(sys.argv[1])
-if not folder.is_absolute() or not folder.is_dir():
-    raise SystemExit("请填写已存在的目录绝对路径")
-print("目标目录", folder.resolve())
-print("对应挂载", filesystem(folder).get("findmnt", "请用 findmnt 核实"))
-if shutil.disk_usage(folder).free < (6 << 30) + (256 << 20):
-    raise SystemExit("可用空间不足 6.25 GiB")
-with Scratch(folder, 1 << 20, 2) as disk, buffer(1 << 20) as buf:
-    disk.prime(buf)
-print("O_DIRECT SSD test passed!")
-PY
-```
-
-## 6. 跑完整实验
-
-看到 `O_DIRECT SSD test passed!` 后执行。完整实验不加 `--quick`。
+在服务器上运行以下命令，按提示输入第 3 步确认过的、已存在的可写目录。不要输入裸设备名。
 
 ```bash
-python3 -u run_b200.py \
-  --ssd-dir "${SSD_DIR:?请先设置 SSD_DIR}" \
-  --warmup 3 \
-  --steps 20 \
-  --runs 3 \
-  --stress-batch 64 \
-  --serve 8765
+python3 run_b200.py --configure-ssd
 ```
+
+程序显示实际目录、挂载信息和可用空间，用 2 MiB 临时文件测试 O_DIRECT 写入与回读。检查成功后，程序将绝对路径写入 `.env` 的 `SSD_DIR`，保留原有模型路径和其他设置，然后退出。检查失败时原配置保持不变。直接读写测试无法确认底层一定是本地 NVMe，仍需核对第 3 步的挂载信息。
+
+配置完成后，`.env` 中的两项可能如下。模型目录用于长期保留权重，SSD 目录用于实验临时文件，结果仍写入启动目录。
+
+```dotenv
+OURO_MODEL_DIR=/data/models/Ouro-1.4B
+SSD_DIR=/mnt/nvme0/alice
+```
+
+更换磁盘时可以重新执行配置命令。要临时更换一次测试目录，给实验命令追加 `--ssd-dir /实际目录`，这不会改写 `.env`。没有配置 SSD 目录时，程序会提示设置路径，不会自动选择其他磁盘。
+
+## 6. 跑完整实验并启动报告服务
+
+```bash
+python3 run_b200.py --full
+```
+
+程序先检查挂载信息、剩余空间和直接读写。默认完整配置需要至少 6.25 GiB 可用空间。每个配置跑 3 次，每次预热 3 步、计时 20 步。结束后生成 HTML 和 ZIP，并在服务器的 `127.0.0.1:8765` 提供报告。要更换端口可用 `--full --serve 8766`，同时调整本机端口转发。
 
 | 序列长度 | 单卡 Batch | Loop | 实验内容 |
 | ---: | ---: | ---: | --- |
@@ -192,4 +199,4 @@ python3 visualize.py --serve 8765
 python3 visualize.py /path/to/your_results.zip --serve 8765
 ```
 
-批处理作业可省略第 6 步的 `--serve 8765`，让作业结束后释放计算资源。随后在能读取结果的机器上运行本节命令。
+批处理作业可使用 `python3 run_b200.py --full --no-serve`，保存 HTML 和 ZIP 后自动退出。随后在能读取结果的机器上运行本节命令。
