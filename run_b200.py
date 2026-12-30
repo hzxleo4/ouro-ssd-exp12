@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Run the experiment suite in isolated processes and bundle just the results."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import hashlib
+import json
+import shlex
+import subprocess
+import sys
+import zipfile
+from datetime import datetime
+from pathlib import Path
+
+from common import new_folder, write_csv, write_json
+from direct_io import filesystem
+
+HERE = Path(__file__).resolve().parent
+
+
+def cli():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--ssd-dir", required=True, help="existing local SSD directory, not /dev/...")
+    p.add_argument("--model-dir", help="folder containing the pinned Ouro-1.4B model")
+    p.add_argument("--out", default="ouro_results_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+    p.add_argument("--quick", action="store_true", help="1Kx4 validation, then 1Kx16 only")
+    p.add_argument("--toy", action="store_true", help="CPU functional smoke test with small direct I/O")
+    p.add_argument("--steps", type=int, default=5)
+    p.add_argument("--warmup", type=int, default=3)
+    p.add_argument("--runs", type=int, default=1, help="independent full repetitions")
+    p.add_argument("--stress-batch", type=int, default=64, help="0 skips the additional 1K stress test")
+    p.add_argument("--attention", choices=["flash", "auto"], default="flash")
+    p.add_argument("--head", choices=["original", "merged"], default="original")
+    p.add_argument("--requests", type=int, help="even direct requests per benchmark case, >=8")
+    a = p.parse_args()
+    if min(a.steps, a.warmup, a.runs) < 1 or a.stress_batch < 0:
+        p.error("Invalid steps, warmup, runs or stress batch")
+    if a.requests is not None and (a.requests < 8 or a.requests % 2):
+        p.error("Use an even --requests >= 8")
+    return a
+
+
+def launch(script, flags, log, allow_oom=False):
+    cmd = [sys.executable, "-u", str(HERE / script)] + [str(v) for v in flags]
+    print("+", shlex.join(cmd), flush=True)
+    with log.open("w") as f:
+        f.write(shlex.join(cmd) + "\n")
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as proc:
+            try:
+                for line in proc.stdout:
+                    print(line, end="", flush=True)
+                    f.write(line)
+                    f.flush()
+            except BaseException:
+                proc.terminate()
+                raise
+    if proc.returncode == 42 and allow_oom:
+        return False
+    if proc.returncode:
+        raise RuntimeError(f"{script} exited {proc.returncode}. See {log}")
+    return True
+
+
+def package(out, bundle):
+    # Only outputs generated under this new results directory. No weights or tensor contents.
+    with zipfile.ZipFile(bundle, mode="x", compression=zipfile.ZIP_DEFLATED) as z:
+        for entry in sorted(out.rglob("*")):
+            if entry.is_file() and not entry.is_symlink() and entry.suffix in {".csv", ".json", ".log"}:
+                z.write(entry, arcname=str(entry.relative_to(out.parent)))
+    print(f"Result archive: {bundle.resolve()}", flush=True)
+
+
+def main():
+    a = cli()
+    fs = filesystem(a.ssd_dir)
+    print("SSD mount:", fs.get("findmnt", fs["mount_dir"]), flush=True)
+    bundle = Path(str(Path(a.out)) + ".zip")
+    if bundle.exists():
+        raise FileExistsError(bundle)
+    out = new_folder(a.out)
+    write_json(
+        out / "suite.json",
+        dict(
+            args=vars(a),
+            filesystem=fs,
+            source_sha256={
+                f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in HERE.glob("*.py")
+            },
+        ),
+    )
+    cases = [(1024, 4, "check"), (1024, 16, "main")]
+    if a.toy:
+        cases = [(16, 4, "toy")]
+    elif not a.quick:
+        cases.append((16384, 1, "long"))
+        if a.stress_batch:
+            cases.append((1024, a.stress_batch, "stress"))
+    aggregate, status, ok_replays = [], [], 0
+    try:
+        for run in range(1, a.runs + 1):
+            calibration = {}
+            for seq, batch, label in cases:
+                name = f"r{run:02d}_{label}_s{seq}_b{batch}"
+                one, two = out / (name + "_exp1"), out / (name + "_exp2")
+                extra = ["--model-dir", a.model_dir] if a.model_dir else []
+                if label in ("check", "toy"):
+                    extra += ["--check", "--compare-heads"]
+                if a.toy:
+                    extra += ["--toy"]
+                args = [
+                    "--out",
+                    one,
+                    "--seq",
+                    seq,
+                    "--batch",
+                    batch,
+                    "--loops",
+                    4,
+                    "--warmup",
+                    1 if a.toy else a.warmup,
+                    "--steps",
+                    2 if a.toy else a.steps,
+                    "--attention",
+                    a.attention,
+                    "--head",
+                    a.head,
+                    *extra,
+                ]
+                passed = launch("exp1_trace.py", args, out / (name + "_exp1.log"), True)
+                result = json.loads((one / "status.json").read_text())
+                status.append(
+                    dict(
+                        case=name,
+                        status=result["status"],
+                        phase=result["phase"],
+                        median_ms=result.get("baseline_median_ms"),
+                        tokens_s=result.get("tokens_per_s"),
+                        peak_B=result.get("max_peak_B"),
+                    )
+                )
+                write_csv(out / "baseline.csv", status)
+                if not passed:
+                    print("OOM recorded; incomplete trace will not be replayed.", flush=True)
+                    if label in ("check", "toy"):
+                        raise RuntimeError("Validation OOM. Inspect the GPU occupancy and status.json.")
+                    continue
+                if label == "check":
+                    continue
+                trace = one / "trace_00" / "trace.json"
+                block = json.loads((one / "link.json").read_text())["block_B"]
+                args = ["--ssd-dir", fs["mount_dir"], "--trace", trace, "--out", two]
+                if a.requests:
+                    args += ["--requests", a.requests]
+                elif a.toy:
+                    args += ["--requests", 12]
+                if block in calibration:
+                    args += ["--reuse-bench", calibration[block]]
+                launch("exp2_ssd.py", args, out / (name + "_exp2.log"))
+                calibration[block] = two / "calibration.json"
+                with (two / "replay_summary.csv").open() as f:
+                    aggregate.extend(dict(case=name, **row) for row in csv.DictReader(f))
+                write_csv(out / "comparison.csv", aggregate)
+                ok_replays += 1
+        if not ok_replays:
+            raise RuntimeError(
+                "No replayable configuration completed. Inspect baseline.csv and lower batch."
+            )
+        ooms = sum(x["status"] == "oom" for x in status)
+        write_json(
+            out / "suite_status.json",
+            dict(status="ok" if not ooms else "partial_oom", replays=ok_replays, ooms=ooms),
+        )
+        print(f"Completed {ok_replays} cases with replay, {ooms} OOM cases.", flush=True)
+    except BaseException as exc:
+        write_json(out / "suite_status.json", dict(status="failed", error=repr(exc)))
+        raise
+    finally:
+        package(out, bundle)
+
+
+if __name__ == "__main__":
+    main()
