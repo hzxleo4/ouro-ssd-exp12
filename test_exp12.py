@@ -115,6 +115,7 @@ class TestModel(unittest.TestCase):
             root = cwd / "Ouro-1.4B"
             expected = root / "config.json", root / "model.safetensors"
             with (
+                patch.object(om, "ENV_FILE", cwd / ".env"),
                 patch.object(Path, "cwd", return_value=cwd),
                 patch.dict("sys.modules", {"huggingface_hub": hub}),
             ):
@@ -128,18 +129,66 @@ class TestModel(unittest.TestCase):
                 self.assertEqual(hub.hf_hub_download.call_count, 1)
                 self.assertEqual(hub.hf_hub_download.call_args.args[1], "config.json")
 
+    def test_configure_local_folder_and_download_only_missing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder) / "model storage" / "Ouro"
+            env = Path(folder) / "repo" / ".env"
+            env.parent.mkdir()
+            with patch.object(om, "ENV_FILE", env):
+                om.configure_model_dir(str(root))
+                self.assertEqual(om.model_dir(), root)
+                config, weights = root / "config.json", root / "model.safetensors"
+                root.mkdir(parents=True)
+                weights.write_bytes(b"local")
+                hub = Mock()
+                hub.hf_hub_download.side_effect = lambda *a, **kw: config.write_text("{}")
+                with patch.dict("sys.modules", {"huggingface_hub": hub}):
+                    self.assertEqual(om.files(None), (config, weights))
+                    self.assertEqual(om.files(), (config, weights))
+                hub.hf_hub_download.assert_called_once_with(
+                    om.MODEL, "config.json", revision=om.REV, local_dir=str(root), token=False
+                )
+                self.assertEqual(weights.read_bytes(), b"local")
+
+    def test_relative_dotenv_is_anchored_to_repo_and_preserves_other_keys(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = Path(folder) / ".env"
+            env.write_text("KEEP=original\nOURO_MODEL_DIR=old\n")
+            with patch.object(om, "ENV_FILE", env):
+                om.configure_model_dir("dir with spaces/Ouro")
+                self.assertIn("KEEP=original", env.read_text())
+                self.assertEqual(env.read_text().count("OURO_MODEL_DIR="), 1)
+                self.assertEqual(om.model_dir(), env.parent / "dir with spaces/Ouro")
+                env.write_text("OURO_MODEL_DIR=~/models/other\n")
+                self.assertEqual(om.model_dir(), Path.home() / "models/other")
+
+    def test_invalid_model_setting_fails_before_download(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = Path(folder) / ".env"
+            with patch.object(om, "ENV_FILE", env):
+                for data in ("OTHER=1", "OURO_MODEL_DIR=", "OURO_MODEL_DIR='  '"):
+                    env.write_text(data)
+                    with self.assertRaisesRegex(ValueError, "OURO_MODEL_DIR"):
+                        om.files()
+                with self.assertRaises(NotADirectoryError):
+                    om.configure_model_dir(str(env))
+                self.assertEqual(env.read_text(), data)
+
     def test_explicit_model_directory_is_offline(self):
         with (
             tempfile.TemporaryDirectory() as folder,
             patch.dict("sys.modules", {"huggingface_hub": None}),
         ):
             root = Path(folder)
-            with self.assertRaisesRegex(FileNotFoundError, "model.safetensors"):
-                om.files(root)
-            files = root / "config.json", root / "model.safetensors"
-            for path in files:
-                path.touch()
-            self.assertEqual(om.files(root), files)
+            env = root / ".env"
+            env.write_text("OURO_MODEL_DIR=elsewhere\n")
+            with patch.object(om, "ENV_FILE", env):
+                with self.assertRaisesRegex(FileNotFoundError, "model.safetensors"):
+                    om.files(root)
+                files = root / "config.json", root / "model.safetensors"
+                for path in files:
+                    path.touch()
+                self.assertEqual(om.files(root), files)
 
     def test_full_shape(self):
         cfg = dict(zip(om.KEYS, om.DIMS))
