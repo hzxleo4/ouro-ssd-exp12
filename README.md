@@ -20,7 +20,9 @@ findmnt -T /mnt/nvme0
 CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 --quick
 ```
 
-第一次启动会下载固定版本的权重和配置，约 2.87 GB。没有外网时，给命令追加 `--model-dir /path/to/Ouro-1.4B`。目录里放 `config.json` 和 `model.safetensors`。脚本不会执行仓库中的 Python 代码。若只需在另一台机器上准备权重，安装 requirements.txt 后执行
+模型默认保存在运行命令时的当前目录下，即 `./Ouro-1.4B/config.json` 和 `./Ouro-1.4B/model.safetensors`（合计约 2.87 GB）。首次运行自动下载，后续仅补齐缺失文件。多个配置、重复实验和单独执行的 Exp 1 均可复用同一目录。`--ssd-dir` 只影响基准测试的临时文件。模型目录已加入 `.gitignore`。
+
+离线运行时可预先将两个文件放入 `./Ouro-1.4B/`，或用 `--model-dir /path/to/Ouro-1.4B` 指定已有目录。显式指定的目录只读，缺少文件时会提示路径。脚本只下载数据文件，加载时仍会校验权重。要在另一台机器上准备权重，安装 requirements.txt 后执行
 
 ```bash
 python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='ByteDance/Ouro-1.4B', revision='574fa66cb8bf5abdc979642d01cf2b79b16bfab1', allow_patterns=['config.json','model.safetensors'], local_dir='Ouro-1.4B')"
@@ -180,4 +182,3 @@ python run_b200.py --toy --ssd-dir /mnt/nvme0
 - [Ouro-1.4B 固定版本](https://huggingface.co/ByteDance/Ouro-1.4B/tree/574fa66cb8bf5abdc979642d01cf2b79b16bfab1) 与之前的 Ouro 单卡选择性卸载实验保持一致。代码包不含模型权重。
 - [NVIDIA GPU 计算能力](https://developer.nvidia.com/cuda/gpus)
 - [PyTorch Blackwell 支持](https://pytorch.org/blog/pytorch-2-7/) 与 [官方 wheel 安装版本](https://pytorch.org/get-started/previous-versions/)
-
