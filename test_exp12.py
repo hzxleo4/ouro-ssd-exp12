@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import torch
 
@@ -102,6 +103,44 @@ class TestReplay(unittest.TestCase):
 
 
 class TestModel(unittest.TestCase):
+    def test_download_in_working_directory_and_reuse(self):
+        def download(repo, name, *, revision, local_dir, token):
+            self.assertEqual((repo, revision, token), (om.MODEL, om.REV, False))
+            (Path(local_dir) / name).write_bytes(b"fixture")
+
+        hub = Mock()
+        hub.hf_hub_download.side_effect = download
+        with tempfile.TemporaryDirectory() as folder:
+            cwd = Path(folder)
+            root = cwd / "Ouro-1.4B"
+            expected = root / "config.json", root / "model.safetensors"
+            with (
+                patch.object(Path, "cwd", return_value=cwd),
+                patch.dict("sys.modules", {"huggingface_hub": hub}),
+            ):
+                self.assertEqual(om.files(None), expected)
+                self.assertTrue(all(path.is_file() for path in expected))
+                hub.hf_hub_download.reset_mock()
+                self.assertEqual(om.files(None), expected)
+                hub.hf_hub_download.assert_not_called()
+                expected[0].unlink()
+                om.files(None)
+                self.assertEqual(hub.hf_hub_download.call_count, 1)
+                self.assertEqual(hub.hf_hub_download.call_args.args[1], "config.json")
+
+    def test_explicit_model_directory_is_offline(self):
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.dict("sys.modules", {"huggingface_hub": None}),
+        ):
+            root = Path(folder)
+            with self.assertRaisesRegex(FileNotFoundError, "model.safetensors"):
+                om.files(root)
+            files = root / "config.json", root / "model.safetensors"
+            for path in files:
+                path.touch()
+            self.assertEqual(om.files(root), files)
+
     def test_full_shape(self):
         cfg = dict(zip(om.KEYS, om.DIMS))
         cfg.update(rms_norm_eps=1e-5, rope_theta=10000.0)
