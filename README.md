@@ -6,12 +6,15 @@
 
 ## 先跑一组
 
-准备 Python 3.10–3.12 和支持目标 GPU 的 PyTorch。B200 的计算能力为 10.0。已经有可用环境时，只安装下列两个附加依赖。直接使用 PyTorch 内置 SDPA，无需编译 flash-attn 或安装 fio。
+准备 Python 3.10–3.12 和支持目标 GPU 的 PyTorch。B200 的计算能力为 10.0。已有可用环境时，安装仓库依赖即可。直接使用 PyTorch 内置 SDPA，无需编译 flash-attn 或安装 fio。
 
 ```bash
 git clone git@github.com:hzxleo4/ouro-ssd-exp12.git Ouro_SSD_Exp12
 cd Ouro_SSD_Exp12
 python -m pip install -r requirements.txt
+
+# 首次设置模型目录。再次运行实验时可跳过这一行。
+python ouro_model.py --configure --download
 nvidia-smi
 python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0), torch.cuda.get_arch_list())"
 
@@ -20,13 +23,28 @@ findmnt -T /mnt/nvme0
 CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 --quick
 ```
 
-模型默认保存在运行命令时的当前目录下，即 `./Ouro-1.4B/config.json` 和 `./Ouro-1.4B/model.safetensors`（合计约 2.87 GB）。首次运行自动下载，后续仅补齐缺失文件。多个配置、重复实验和单独执行的 Exp 1 均可复用同一目录。`--ssd-dir` 只影响基准测试的临时文件。模型目录已加入 `.gitignore`。
+## 统一设置模型目录
 
-离线运行时可预先将两个文件放入 `./Ouro-1.4B/`，或用 `--model-dir /path/to/Ouro-1.4B` 指定已有目录。显式指定的目录只读，缺少文件时会提示路径。脚本只下载数据文件，加载时仍会校验权重。要在另一台机器上准备权重，安装 requirements.txt 后执行
+在服务器上运行一次 `python ouro_model.py --configure --download`。按提示输入直接存放 `config.json` 和 `model.safetensors` 的目录，例如 `/data/models/Ouro-1.4B`。程序在仓库根目录创建或更新 `.env`，保留其他配置。已有两个文件时直接复用，只有缺失的文件会从固定版本下载，完整下载约 2.87 GB。更改目录不会搬移旧权重。
+
+也可以参考 [.env.example](.env.example) 手动编辑仓库根目录的 `.env`。
+
+```dotenv
+OURO_MODEL_DIR=/data/models/Ouro-1.4B
+```
 
 ```bash
-python -c "from huggingface_hub import snapshot_download; snapshot_download(repo_id='ByteDance/Ouro-1.4B', revision='574fa66cb8bf5abdc979642d01cf2b79b16bfab1', allow_patterns=['config.json','model.safetensors'], local_dir='Ouro-1.4B')"
+python ouro_model.py                # 只查看当前路径
+python ouro_model.py --configure    # 只更新目录
+python ouro_model.py --download     # 从 .env 读取路径，补齐缺失文件
 ```
+
+- 预下载、`run_b200.py` 启动的每组实验和独立的 `exp1_trace.py` 共用这份配置。支持绝对路径、`~/` 和相对于仓库根目录的路径。无需执行 `source .env`。实际的 `.env` 已被 Git 忽略。
+- 离线服务器可以先把两个文件复制到配置好的目录。临时传入 `--model-dir /path/to/Ouro-1.4B` 会优先使用该目录并禁止下载，不会更改 `.env`。训练加载时仍会检查配置和权重。
+- 没有 `.env` 时沿用启动目录下的 `./Ouro-1.4B/`。如果已有 `.env` 但缺少 `OURO_MODEL_DIR` 或内容为空，程序会提示修正，避免下载到错误位置。
+- Exp 2 只读取训练时间线并测试磁盘，不加载模型。`--ssd-dir` 只指定磁盘测试的临时文件目录。
+
+## 可选的独立环境
 
 如需单独建环境，下面给出一个支持 Blackwell 的 PyTorch 安装示例。先确认服务器所用驱动与 CUDA 运行时兼容。已有可用驱动和 PyTorch 的容器可以直接使用。
 
@@ -89,7 +107,7 @@ CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0
 
 # 正式复测，每种配置独立启动 3 次，预热 3 步并测 20 步
 CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 \
-  --model-dir /path/to/Ouro-1.4B --warmup 3 --steps 20 --runs 3
+  --warmup 3 --steps 20 --runs 3
 
 # 跳过压力组，或用 --stress-batch 80 替换
 CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 --stress-batch 0
