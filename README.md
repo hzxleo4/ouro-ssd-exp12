@@ -35,6 +35,39 @@ python -m pip install -r requirements.txt
 
 完成后查看当前目录的 `ouro_results_...zip`。压缩包只包含实验输出、环境信息和日志，不含权重或训练张量。日志包含主机名、设备和本地路径。分享前可先检查。输出目录若已存在会停止，避免覆盖之前的结果。
 
+## 一键查看报告
+
+执行 `run_b200.py` 后，结果目录自动生成 **report.html**，同一份报告也在结果 ZIP 中。只需浏览器，不依赖图表服务或额外 Python 包。默认不启动服务器。
+
+如果从自己的电脑通过 SSH 连到 B200，建议登录时直接转发端口。把用户名、主机名和 SSD 目录换成实际值。
+
+```bash
+# 本机执行
+ssh -L 8765:127.0.0.1:8765 user@server
+
+# 以下在服务器的仓库目录执行
+git pull --ff-only
+CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 --quick --serve 8765
+```
+
+看到终端显示 Report at 后，在本机打开 **http://127.0.0.1:8765/**。先用 `--quick` 验证主实验。去掉这个参数会增加长序列对照和压力测试。查看结束按 Ctrl+C 停止网页服务，已经保存的报告和 ZIP 不受影响。服务只绑定服务器的回环地址，仅提供这份 HTML。使用 VS Code Remote 时也可直接转发 8765 端口。批处理任务建议省略 `--serve`，让作业自动退出。
+
+已跑过的结果不用重新训练，也不会重新测试 SSD。下列命令任选一条，均只需要 Python 标准库。
+
+```bash
+# 自动读取当前目录下最近的 ouro_results_*，生成并展示
+python visualize.py --serve 8765
+
+# 指定原有结果文件夹或 ZIP
+python visualize.py /path/to/results --serve 8765
+python visualize.py /path/to/results.zip -o report.html
+```
+
+- 顶部切换配置和重复次数。概览按成功运行取中位数，OOM 状态单列。不完整的结果尽量保留。
+- 点击复用热力图查看层输入大小、前向结束时间、首次反向访问和 storage 释放观察区间。显存折线来自详细采集步，顶部基线峰值来自关闭采集的计时步。
+- 查看磁盘读写带宽和 P99 延迟，切换真实磁盘请求、平均延迟模拟和 P99 压力情景。点击曲线或表格查看对应的逐层 I/O 时间线。真实请求模式下的 GPU 等待与峰值降幅仍是估算。
+- 图表可以单独保存为 PNG，页面支持打印为 PDF。单独使用 `exp1_trace.py` 或 `exp2_ssd.py` 时，可把对应输出目录交给 `visualize.py`。
+
 ## B200 建议顺序
 
 | 场景 | Sequence × 单卡 Batch | 每层输入 | 用途 |
