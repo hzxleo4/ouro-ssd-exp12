@@ -10,7 +10,10 @@ from unittest.mock import Mock, patch
 
 import torch
 
+import direct_io
+import exp2_ssd
 import ouro_model as om
+import run_b200
 from direct_io import Scratch
 from replay import replay, select, validate
 from trace_hooks import Trace
@@ -100,6 +103,86 @@ class TestReplay(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Scratch(f, 4096, 2)
             self.assertEqual(f.read_text(), "original")
+
+
+class TestSSDConfig(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.env = self.root / ".env"
+        self.disk = self.root / "ssd data"
+        self.disk.mkdir()
+        env_patch = patch.object(direct_io, "ENV_FILE", self.env)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+
+    def test_configure_preserves_model_and_other_settings(self):
+        self.env.write_text("OURO_MODEL_DIR=weights\nKEEP=untouched\nSSD_DIR=old\n")
+        with (
+            patch("sys.argv", ["run_b200.py", "--configure-ssd"]),
+            patch("builtins.input", return_value=str(self.disk)),
+            patch.object(run_b200, "check_ssd", return_value={"mount_dir": str(self.disk)}),
+            patch.object(run_b200, "launch") as launch,
+        ):
+            run_b200.main()
+            launch.assert_not_called()
+        self.assertIn("OURO_MODEL_DIR=weights\nKEEP=untouched", self.env.read_text())
+        self.assertEqual(self.env.read_text().count("SSD_DIR="), 1)
+        self.assertEqual(direct_io.ssd_directory(), str(self.disk))
+        with patch.object(om, "ENV_FILE", self.env):
+            om.configure_model_dir("other")
+            self.assertEqual(direct_io.ssd_directory(), str(self.disk))
+
+    def test_failed_configuration_does_not_replace_previous_path(self):
+        self.env.write_text("SSD_DIR=old\n")
+        with (
+            patch("sys.argv", ["run_b200.py", "--configure-ssd", "--ssd-dir", str(self.disk)]),
+            patch.object(run_b200, "check_ssd", side_effect=OSError("no direct I/O")),
+            self.assertRaisesRegex(SystemExit, "no direct I/O"),
+        ):
+            run_b200.main()
+        self.assertEqual(self.env.read_text(), "SSD_DIR=old\n")
+
+    def test_missing_blank_and_invalid_ssd_do_not_default_to_cwd(self):
+        with self.assertRaisesRegex(ValueError, "SSD_DIR"):
+            direct_io.ssd_directory()
+        for text in ("SSD_DIR=", "SSD_DIR='  '", "SSD_DIR=missing", "SSD_DIR=.env"):
+            self.env.write_text(text)
+            with self.assertRaises(ValueError):
+                direct_io.ssd_directory()
+            self.assertEqual(direct_io.ssd_directory(str(self.disk)), str(self.disk))
+
+    def test_full_profile_and_explicit_overrides(self):
+        self.env.write_text("SSD_DIR='ssd data'\n")
+        a = run_b200.cli(["--full"])
+        self.assertEqual(
+            (a.ssd_dir, a.runs, a.steps, a.warmup, a.stress_batch, a.serve),
+            (str(self.disk), 3, 20, 3, 64, 8765),
+        )
+        self.assertFalse(a.toy or a.quick)
+        b = run_b200.cli(["--full", "--runs", "2", "--serve", "8910", "--ssd-dir", str(self.root)])
+        self.assertEqual((b.runs, b.serve, b.ssd_dir), (2, 8910, str(self.root)))
+        self.assertIsNone(run_b200.cli(["--full", "--no-serve"]).serve)
+        quick = run_b200.cli(["--quick"])
+        self.assertEqual((quick.runs, quick.steps, quick.serve), (1, 5, None))
+        fs = {"mount_dir": str(self.disk), "free_B": 6 << 30}
+        with (
+            patch.object(run_b200, "filesystem", return_value=fs),
+            self.assertRaisesRegex(OSError, "6.00"),
+        ):
+            run_b200.check_ssd(a)
+
+    def test_standalone_exp2_and_offline_replay(self):
+        direct_io.save_ssd_directory(str(self.disk))
+        with patch.object(om, "ENV_FILE", self.env):
+            self.assertEqual(om.model_dir(), self.root / "Ouro-1.4B")
+        cmd = ["exp2_ssd.py", "--out", "results"]
+        with patch("sys.argv", cmd + ["--bench-only"]):
+            self.assertEqual(exp2_ssd.cli().ssd_dir, str(self.disk))
+        self.env.unlink()
+        with patch("sys.argv", cmd + ["--trace", "t.json", "--offline", "--reuse-bench", "b.json"]):
+            self.assertIsNone(exp2_ssd.cli().ssd_dir)
 
 
 class TestModel(unittest.TestCase):
