@@ -1,0 +1,3 @@
+# Install the proper GPU PyTorch build separately (README.md).
+safetensors>=0.4.5
+huggingface_hub>=0.26
