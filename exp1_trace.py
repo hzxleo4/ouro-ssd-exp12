@@ -23,9 +23,7 @@ from trace_hooks import Trace
 
 def cli():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument(
-        "--model-dir", help="local pinned config.json and model.safetensors, otherwise Hugging Face"
-    )
+    p.add_argument("--model-dir", help="offline model folder, overrides OURO_MODEL_DIR in .env")
     p.add_argument("--out", required=True, help="new output directory")
     p.add_argument("--seq", type=int)
     p.add_argument("--batch", type=int)
