@@ -41,17 +41,23 @@ def load_config(path):
 
 
 def files(directory):
+    """Use a caller-supplied offline directory or populate ./Ouro-1.4B once."""
+    root = Path(directory).expanduser() if directory else Path.cwd() / "Ouro-1.4B"
+    paths = root / "config.json", root / "model.safetensors"
+    print(f"Model directory: {root.absolute()}", flush=True)
+    missing = [path for path in paths if not path.is_file()]
+    if not missing:
+        return paths
     if directory:
-        root = Path(directory).expanduser()
-        return root / "config.json", root / "model.safetensors"
-    # Only data files, no Python from the model repository.
+        raise FileNotFoundError("Missing file(s) in --model-dir: " + ", ".join(map(str, missing)))
+
+    root.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", "120")
     from huggingface_hub import hf_hub_download
 
-    return tuple(
-        Path(hf_hub_download(MODEL, name, revision=REV, token=False))
-        for name in ("config.json", "model.safetensors")
-    )
+    for path in missing:
+        hf_hub_download(MODEL, path.name, revision=REV, local_dir=str(root), token=False)
+    return paths
 
 
 def digest(path):
