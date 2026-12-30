@@ -25,6 +25,13 @@ def cli():
     p.add_argument("--ssd-dir", required=True, help="existing local SSD directory, not /dev/...")
     p.add_argument("--model-dir", help="folder containing the pinned Ouro-1.4B model")
     p.add_argument("--out", default="ouro_results_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+    p.add_argument(
+        "--serve",
+        type=int,
+        nargs="?",
+        const=8765,
+        help="Serve the finished report on localhost (default 8765)",
+    )
     p.add_argument("--quick", action="store_true", help="1Kx4 validation, then 1Kx16 only")
     p.add_argument("--toy", action="store_true", help="CPU functional smoke test with small direct I/O")
     p.add_argument("--steps", type=int, default=5)
@@ -67,7 +74,11 @@ def package(out, bundle):
     # Only outputs generated under this new results directory. No weights or tensor contents.
     with zipfile.ZipFile(bundle, mode="x", compression=zipfile.ZIP_DEFLATED) as z:
         for entry in sorted(out.rglob("*")):
-            if entry.is_file() and not entry.is_symlink() and entry.suffix in {".csv", ".json", ".log"}:
+            if (
+                entry.is_file()
+                and not entry.is_symlink()
+                and (entry.suffix in {".csv", ".json", ".log"} or entry == out / "report.html")
+            ):
                 z.write(entry, arcname=str(entry.relative_to(out.parent)))
     print(f"Result archive: {bundle.resolve()}", flush=True)
 
@@ -177,7 +188,20 @@ def main():
         write_json(out / "suite_status.json", dict(status="failed", error=repr(exc)))
         raise
     finally:
+        # Preserve the measurements even if a partial run cannot be visualized.
+        report = None
+        try:
+            from visualize import generate, serve
+
+            report = generate(out)
+        except Exception as exc:
+            print(
+                f"Report not generated: {exc}. Retry with python visualize.py {shlex.quote(str(out))}",
+                file=sys.stderr,
+            )
         package(out, bundle)
+    if a.serve is not None and report is not None:
+        serve(report, a.serve)
 
 
 if __name__ == "__main__":
