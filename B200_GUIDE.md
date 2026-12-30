@@ -104,16 +104,24 @@ print("Arch", torch.cuda.get_arch_list())
 PY
 ```
 
-首次运行时，程序会在**运行命令的当前目录**下创建 `./Ouro-1.4B/`，把 `config.json` 和 `model.safetensors` 下载到这里。按本指南克隆后，默认路径是 `~/ouro-ssd-exp12/Ouro-1.4B/`。请在当前目录所在的文件系统为约 2.87 GB 的模型预留空间。`--ssd-dir` 只指定磁盘实验的临时目录。
+### 设置 Ouro 模型目录
 
-第 6 步会自动准备模型。也可以提前下载并查看文件位置，无需启动训练。
+在仓库根目录执行一次以下命令。按提示输入模型目录的绝对路径，例如 `/data/models/Ouro-1.4B`。请填写直接存放 `config.json` 和 `model.safetensors` 的那个目录。已有模型时，直接指向现有文件夹即可。
 
 ```bash
-python3 -c 'from ouro_model import files; files(None)'
-ls -lh ./Ouro-1.4B/config.json ./Ouro-1.4B/model.safetensors
+python3 ouro_model.py --configure --download
 ```
 
-后续运行复用已有文件，只补下载缺失项。离线服务器可按 [README 的权重准备说明](README.md) 把两个文件复制到 `./Ouro-1.4B/`。若文件在其他目录，给第 6 步的命令追加 `--model-dir /实际模型目录` 即可。
+程序将路径写入仓库根目录 `.env` 的 `OURO_MODEL_DIR`，再检查两个文件。缺失时只补下载缺失项，首次完整下载约 2.87 GB。更改路径不会自动移动旧模型。`.env` 不随 Git 提交。如需手动设置，可参考 [.env.example](.env.example)。
+
+后续直接跑第 6 步即可。整套实验和独立运行的 Exp 1 都会读取同一份 `.env`，无需导出变量或传模型路径。Exp 2 不加载模型，磁盘测试继续使用第 3 步选定的 `SSD_DIR`。
+
+```bash
+# 只查看当前配置的模型目录
+python3 ouro_model.py
+```
+
+只更新路径可用 `python3 ouro_model.py --configure`。离线运行时，预先把两个文件放入该目录。若临时追加 `--model-dir /实际模型目录`，这次实验会优先使用指定目录，缺失文件时直接报错。没有 `.env` 时仍默认使用启动目录下的 `./Ouro-1.4B/`。
 
 ## 5. 先验证目录与直接读写
 
