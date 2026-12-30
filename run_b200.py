@@ -14,39 +14,80 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from common import new_folder, write_csv, write_json
-from direct_io import filesystem
+from common import GIB, MIB, new_folder, write_csv, write_json
+from direct_io import Scratch, buffer, filesystem, save_ssd_directory, ssd_directory
 
 HERE = Path(__file__).resolve().parent
 
 
-def cli():
+def cli(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--ssd-dir", required=True, help="existing local SSD directory, not /dev/...")
+    p.add_argument("--ssd-dir", help="existing local SSD directory, overrides SSD_DIR in .env")
     p.add_argument("--model-dir", help="offline model folder, overrides OURO_MODEL_DIR in .env")
     p.add_argument("--out", default="ouro_results_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
-    p.add_argument(
+    report = p.add_mutually_exclusive_group()
+    report.add_argument(
         "--serve",
         type=int,
         nargs="?",
         const=8765,
         help="Serve the finished report on localhost (default 8765)",
     )
-    p.add_argument("--quick", action="store_true", help="1Kx4 validation, then 1Kx16 only")
-    p.add_argument("--toy", action="store_true", help="CPU functional smoke test with small direct I/O")
-    p.add_argument("--steps", type=int, default=5)
+    report.add_argument("--no-serve", action="store_true", help="save HTML and ZIP without serving")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--configure-ssd", action="store_true", help="test and save SSD_DIR, then exit")
+    mode.add_argument("--full", action="store_true", help="4 cases, 3 runs, 20 steps, serve on 8765")
+    mode.add_argument("--quick", action="store_true", help="1Kx4 validation, then 1Kx16 only")
+    mode.add_argument(
+        "--toy", action="store_true", help="CPU functional smoke test with small direct I/O"
+    )
+    p.add_argument("--steps", type=int, help="timed steps (5, or 20 with --full)")
     p.add_argument("--warmup", type=int, default=3)
-    p.add_argument("--runs", type=int, default=1, help="independent full repetitions")
+    p.add_argument("--runs", type=int, help="independent repetitions (1, or 3 with --full)")
     p.add_argument("--stress-batch", type=int, default=64, help="0 skips the additional 1K stress test")
     p.add_argument("--attention", choices=["flash", "auto"], default="flash")
     p.add_argument("--head", choices=["original", "merged"], default="original")
     p.add_argument("--requests", type=int, help="even direct requests per benchmark case, >=8")
-    a = p.parse_args()
+    a = p.parse_args(argv)
+    if a.steps is None:
+        a.steps = 20 if a.full else 5
+    if a.runs is None:
+        a.runs = 3 if a.full else 1
+    if a.full and a.serve is None and not a.no_serve:
+        a.serve = 8765
+    if a.serve is not None and not 0 <= a.serve <= 65535:
+        p.error("Invalid report port")
     if min(a.steps, a.warmup, a.runs) < 1 or a.stress_batch < 0:
         p.error("Invalid steps, warmup, runs or stress batch")
     if a.requests is not None and (a.requests < 8 or a.requests % 2):
         p.error("Use an even --requests >= 8")
+    try:
+        if a.configure_ssd and a.ssd_dir is None:
+            a.ssd_dir = input("本地 SSD 上已有的可写目录 > ").strip()
+        a.ssd_dir = ssd_directory(a.ssd_dir)
+    except (OSError, ValueError, RuntimeError, EOFError) as exc:
+        p.error(str(exc) or "Pass --ssd-dir to configure without a terminal.")
     return a
+
+
+def check_ssd(a):
+    fs = filesystem(a.ssd_dir)
+    print("SSD directory:", fs["mount_dir"], flush=True)
+    print("SSD mount:", fs.get("findmnt", "unknown"), flush=True)
+    print(f"Free space: {fs['free_B'] / GIB:.2f} GiB", flush=True)
+    if a.full:
+        # 24 layer inputs at BF16 width 2048. Default calibration uses up to 2 GiB.
+        largest_block = max(16, a.stress_batch) * 4 * MIB
+        workspace = largest_block * max(24, a.requests or 0)
+        if a.requests is None:
+            workspace = max(workspace, 2 * GIB)
+        if fs["free_B"] < workspace + 256 * MIB:
+            raise OSError(f"Need {workspace / GIB:.2f} GiB temporary space plus a 256 MiB margin")
+    if a.configure_ssd or a.full:
+        with Scratch(fs["mount_dir"], MIB, 2) as disk, buffer(MIB) as buf:
+            disk.prime(buf)
+        print("O_DIRECT SSD test passed!", flush=True)
+    return fs
 
 
 def launch(script, flags, log, allow_oom=False):
@@ -85,8 +126,14 @@ def package(out, bundle):
 
 def main():
     a = cli()
-    fs = filesystem(a.ssd_dir)
-    print("SSD mount:", fs.get("findmnt", fs["mount_dir"]), flush=True)
+    try:
+        fs = check_ssd(a)
+        if a.configure_ssd:
+            save_ssd_directory(fs["mount_dir"])
+            print("Saved SSD_DIR in .env. Run: python3 run_b200.py --full", flush=True)
+            return
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise SystemExit(f"SSD check failed: {exc}") from exc
     bundle = Path(str(Path(a.out)) + ".zip")
     if bundle.exists():
         raise FileExistsError(bundle)
