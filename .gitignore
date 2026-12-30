@@ -1,0 +1,19 @@
+# Local Python environment
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.env
+
+# Checkpoints, benchmark outputs, and host-specific data
+Ouro-1.4B/
+*.safetensors
+*.pt
+*.pth
+*.zip
+*.log
+ouro_results_*/
+exp1_*/
+exp2_*/
+nvme64/
