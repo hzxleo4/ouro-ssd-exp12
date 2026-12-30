@@ -4,7 +4,19 @@
 
 在 Linux 服务器上运行。Exp 1 实际执行完整训练步，Exp 2 实际读写指定文件系统，再用训练时间线估计预取是否赶得上反向计算。两项实验分开执行，训练期间不把激活写盘。Exp 2 的 GPU 等待、节省显存及步时增量均为推算值。
 
-## 先跑一组
+## 一条命令跑完整实验并查看报告
+
+已配置好模型和 SSD 目录后，在服务器的仓库目录执行以下命令。
+
+```bash
+python3 run_b200.py --full
+```
+
+`--full` 运行 4 个配置，每个配置独立重复 3 次，每次预热 3 步、计时 20 步，压力组 Batch 为 64。完整运行预计写入约 141 GiB。程序保存 HTML 和 ZIP，并启动 [本地报告服务](http://127.0.0.1:8765/)。远程访问时需要转发 8765 端口。批处理作业可追加 `--no-serve`。
+
+已有模型配置时，更新代码、安装依赖后只需执行一次 `python3 run_b200.py --configure-ssd`，按提示输入本地 SSD 的可写目录。此命令只检查并保存目录。
+
+## 首次准备
 
 准备 Python 3.10–3.12 和支持目标 GPU 的 PyTorch。B200 的计算能力为 10.0。已有可用环境时，安装仓库依赖即可。直接使用 PyTorch 内置 SDPA，无需编译 flash-attn 或安装 fio。
 
@@ -18,19 +30,25 @@ python ouro_model.py --configure --download
 nvidia-smi
 python -c "import torch; print(torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0), torch.cuda.get_arch_list())"
 
-# 把 /mnt/nvme0 换成已有、可写、确实落在目标本地 SSD 的目录
-findmnt -T /mnt/nvme0
-CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 --quick
+# 确认本地 SSD 挂载情况，然后输入实际的可写目录
+lsblk -o NAME,TYPE,SIZE,ROTA,TRAN,FSTYPE,MOUNTPOINTS
+python run_b200.py --configure-ssd
+
+# 可选，先验证前两组配置
+python run_b200.py --quick
 ```
 
-## 统一设置模型目录
+## 模型目录和 SSD 测试目录
 
 在服务器上运行一次 `python ouro_model.py --configure --download`。按提示输入直接存放 `config.json` 和 `model.safetensors` 的目录，例如 `/data/models/Ouro-1.4B`。程序在仓库根目录创建或更新 `.env`，保留其他配置。已有两个文件时直接复用，只有缺失的文件会从固定版本下载，完整下载约 2.87 GB。更改目录不会搬移旧权重。
+
+执行 `python run_b200.py --configure-ssd`，输入已存在的 SSD 目录。程序用 2 MiB 临时文件验证直接读写，成功后只更新 `SSD_DIR`，原有的模型配置不变。需要更换磁盘时再执行一次即可。完整实验启动前也会检查可用空间和直接读写能力。
 
 也可以参考 [.env.example](.env.example) 手动编辑仓库根目录的 `.env`。
 
 ```dotenv
 OURO_MODEL_DIR=/data/models/Ouro-1.4B
+SSD_DIR=/mnt/nvme0/alice
 ```
 
 ```bash
@@ -42,7 +60,7 @@ python ouro_model.py --download     # 从 .env 读取路径，补齐缺失文件
 - 预下载、`run_b200.py` 启动的每组实验和独立的 `exp1_trace.py` 共用这份配置。支持绝对路径、`~/` 和相对于仓库根目录的路径。无需执行 `source .env`。实际的 `.env` 已被 Git 忽略。
 - 离线服务器可以先把两个文件复制到配置好的目录。临时传入 `--model-dir /path/to/Ouro-1.4B` 会优先使用该目录并禁止下载，不会更改 `.env`。训练加载时仍会检查配置和权重。
 - 没有 `.env` 时沿用启动目录下的 `./Ouro-1.4B/`。如果已有 `.env` 但缺少 `OURO_MODEL_DIR` 或内容为空，程序会提示修正，避免下载到错误位置。
-- Exp 2 只读取训练时间线并测试磁盘，不加载模型。`--ssd-dir` 只指定磁盘测试的临时文件目录。
+- 整套实验和单独执行的 Exp 2 都从 `.env` 读取 `SSD_DIR`，允许用 `--ssd-dir /实际目录` 临时覆盖。路径为空或不存在时会停止。纯离线回放（`--offline --reuse-bench`）无需 SSD 目录。Exp 2 不加载模型。
 
 ## 可选的独立环境
 
@@ -59,20 +77,19 @@ python -m pip install -r requirements.txt
 
 ## 一键查看报告
 
-执行 `run_b200.py` 后，结果目录自动生成 **report.html**，同一份报告也在结果 ZIP 中。只需浏览器，不依赖图表服务或额外 Python 包。默认不启动服务器。
+执行 `run_b200.py` 后，结果目录自动生成 **report.html**，同一份报告也在结果 ZIP 中。只需浏览器，不依赖图表服务或额外 Python 包。使用 `--full` 或 `--serve` 会启动报告服务，`--no-serve` 可关闭它。
 
-如果从自己的电脑通过 SSH 连到 B200，建议登录时直接转发端口。把用户名、主机名和 SSD 目录换成实际值。
+如果从自己的电脑通过 SSH 连到 B200，建议登录时直接转发端口。把用户名和主机名换成实际值。
 
 ```bash
 # 本机执行
 ssh -L 8765:127.0.0.1:8765 user@server
 
 # 以下在服务器的仓库目录执行
-git pull --ff-only
-CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 --quick --serve 8765
+python3 run_b200.py --full
 ```
 
-看到终端显示 Report at 后，在本机打开 **http://127.0.0.1:8765/**。先用 `--quick` 验证主实验。去掉这个参数会增加长序列对照和压力测试。查看结束按 Ctrl+C 停止网页服务，已经保存的报告和 ZIP 不受影响。服务只绑定服务器的回环地址，仅提供这份 HTML。使用 VS Code Remote 时也可直接转发 8765 端口。批处理任务建议省略 `--serve`，让作业自动退出。
+看到终端显示 Report at 后，在本机打开 **http://127.0.0.1:8765/**。若只想验证前两组并查看报告，可改用 `python3 run_b200.py --quick --serve`。查看结束按 Ctrl+C 停止网页服务，已经保存的报告和 ZIP 不受影响。服务只绑定服务器的回环地址，仅提供这份 HTML。使用 VS Code Remote 时也可直接转发 8765 端口。批处理任务建议用 `--full --no-serve`，让作业自动退出。
 
 已跑过的结果不用重新训练，也不会重新测试 SSD。下列命令任选一条，均只需要 Python 标准库。
 
@@ -102,19 +119,18 @@ python visualize.py /path/to/results.zip -o report.html
 四轮共享 24 层。B200 上无需先制造 OOM，主实验首先测 96 份输入的时间窗口。额外的大批量只用于压力测试，不假定它就是这张卡的容量边界。
 
 ```bash
-# 默认全套，依次运行表中四个配置
-CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0
+# 常规单次，依次运行四个配置并保存文件
+python run_b200.py
 
-# 正式复测，每种配置独立启动 3 次，预热 3 步并测 20 步
-CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 \
-  --warmup 3 --steps 20 --runs 3
+# 正式复测并在 8765 端口提供报告
+python run_b200.py --full
 
-# 跳过压力组，或用 --stress-batch 80 替换
-CUDA_VISIBLE_DEVICES=0 python run_b200.py --ssd-dir /mnt/nvme0 --stress-batch 0
+# 本次临时更换磁盘，跳过压力组
+python run_b200.py --ssd-dir /mnt/nvme0 --stress-batch 0
 ```
 
 - `--quick` 只跑前两组。默认每组预热 3 步，另测 5 个纯训练步和 1 个详细采集步。重放只使用详细步。
-- 默认快速组临时文件最大 2 GiB，计划向文件系统写约 12.5 GiB。默认全套临时文件最大 6 GiB，累计约 47 GiB。数值不含模型下载、日志、SSD 内部写放大。增加重复数或单组请求数会增加写量。
+- 默认快速组临时文件最大 2 GiB，计划向文件系统写约 12.5 GiB。四组单次运行的临时文件最大 6 GiB，累计约 47 GiB。`--full` 三次累计约 141 GiB。数值不含模型下载、日志、SSD 内部写放大。增加重复数或单组请求数会增加写量。
 - 每个配置独立进程。显存不足会写入 `status.json` 和 `baseline.csv`，跳过缺失的回放。校验组失败或其他错误会停止并打包已有结果。禁止把其他 GPU 的峰值当成本机峰值。
 - 默认强制 BF16 Flash SDPA 并先运行前反向探针。如果构建不支持，优先检查 GPU 和 PyTorch 环境。可单独用 `--attention auto` 作为另一组，让 PyTorch 选后端，注意峰值和步时可能变化。不要混合汇总。
 - 在目标磁盘空闲时测量，尽量固定 GPU 与 CPU/NUMA 绑定。用 `nvidia-smi topo -m`、`lsblk` 和 `findmnt` 核对拓扑与挂载。建议先检查容器是否真的挂入 NVMe 目录。
@@ -147,7 +163,7 @@ CUDA_VISIBLE_DEVICES=0 python exp1_trace.py --batch 16 --seq 1024 --loops 4 \
 ```bash
 # 完整校准、离线估计及按时间线发起真实 I/O
 python exp2_ssd.py --trace exp1_main/trace_00/trace.json \
-  --ssd-dir /mnt/nvme0 --out exp2_main
+  --out exp2_main
 
 # 只用已有结果重新计算，零 SSD 测试流量
 python exp2_ssd.py --trace exp1_main/trace_00/trace.json \
@@ -155,7 +171,7 @@ python exp2_ssd.py --trace exp1_main/trace_00/trace.json \
   --leads 0,2,4,8,16,32,64,96 --slots 8 --stage-slots 4 --out exp2_more_slots
 
 # 只测 64 MiB 请求，无需模型或 PyTorch
-python exp2_ssd.py --bench-only --ssd-dir /mnt/nvme0 --block-mib 64 \
+python exp2_ssd.py --bench-only --block-mib 64 \
   --qds 1,2,4 --requests 128 --out nvme64
 ```
 
@@ -190,7 +206,7 @@ python exp2_ssd.py --bench-only --ssd-dir /mnt/nvme0 --block-mib 64 \
 
 ```bash
 python -m unittest -v test_exp12
-python run_b200.py --toy --ssd-dir /mnt/nvme0
+python run_b200.py --toy
 ```
 
 单元测试使用缩小宽度的 24 层 × 4 轮模型、完整参数维度的 meta 结构检查和可手算的回放样例。toy 命令使用 6 层小模型与小文件，验证整个流程，结果不能代表 B200。Exp 2 可以独立于 PyTorch 运行。
