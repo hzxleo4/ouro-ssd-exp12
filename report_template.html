@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; script-src-attr 'none'; img-src blob: data:; base-uri 'none'; form-action 'none'">
+<title>Ouro · 激活与 SSD 预取实验</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:74px}
+:root{--ink:#102c43;--muted:#536b7d;--line:#dce5ea;--teal:#00786c;--blue:#285aa4;--orange:#b65420;--soft:#eff7f6}
+body{margin:0;background:#f3f6f8;color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main,.bar{width:min(1160px,94vw);margin:auto}header{background:#112e45;color:white;border-bottom:3px solid #159988}
+.bar,.row,.tools,.ctrl,nav,.legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.bar{min-height:58px;justify-content:space-between}.brand{font-weight:780;letter-spacing:2px;font-size:14px}.brand b{color:#7ce1ce}nav{gap:18px}nav a{color:#e5f0f4;text-decoration:none;font-size:14px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(24px,3vw,34px);letter-spacing:-.6px;line-height:1.25}h2{font-size:21px;letter-spacing:-.25px}h3{font-size:16px}
+p,.dim,small{color:var(--muted)}p{font-size:14px}small{font-size:13px}
+button,select{font:inherit;border:1px solid #ccd9df;border-radius:6px;background:white;color:var(--ink);cursor:pointer;padding:6px 11px;font-size:14px;max-width:100%}
+button:hover,select:hover{border-color:var(--teal);color:var(--teal)}:focus-visible{outline:3px solid #48adce;outline-offset:2px}
+header button{color:white;background:transparent;border-color:#829cac}header button:hover{color:white;border-color:white}
+.hero{margin:28px 0 18px}.hero p{margin-top:8px}.row{justify-content:space-between}.ctrl{gap:8px}
+.switch{position:sticky;top:0;padding:10px 0;background:#f3f6f8f5;z-index:5;border-bottom:1px solid #dce5ea}
+.switch select{font-weight:650;border-color:#92acb8}
+label{font-size:13px;color:var(--muted)}label select{margin-left:6px}
+section{background:white;border:1px solid var(--line);border-radius:12px;padding:22px 26px;margin:18px 0}
+section>p,.lead{margin:5px 0 12px} .index{font:700 12px/1.2 ui-monospace,monospace;letter-spacing:1.5px;color:var(--teal);padding-bottom:7px}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:10px;background:white;margin:14px 0 0;overflow:hidden}
+.stat{border-right:1px solid var(--line);padding:16px 19px;min-width:0}.stat:last-child{border:0}
+.stat b{display:block;font-size:clamp(21px,2.3vw,30px);line-height:1.6;letter-spacing:-.5px}
+.stat span{color:var(--muted);font-size:14px}.stat:last-child b{color:var(--teal)}
+.note{border-left:3px solid var(--teal);background:var(--soft);padding:11px 15px;font-size:14px;margin:13px 0 0}
+.warn{background:#fff5e6;border-color:#d37829}.warn strong,.late{color:#a74718}.good{color:var(--teal)}.tag{display:inline-block;color:var(--teal);background:#e0f2ef;font-size:12px;font-weight:700;padding:3px 8px;border-radius:4px}
+.table,.plot{overflow-x:auto;margin-top:12px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}
+td,th{border-bottom:1px solid #e5ecef;padding:9px 12px;text-align:right}th{font-size:13px;background:#f5f8fa;color:#486076;font-weight:600}td:first-child,th:first-child{text-align:left}
+tr:last-child td{border:0}tr.selected{background:#eaf7f4}tbody tr[data-row]{cursor:pointer}tbody tr:hover{background:#f2f9fa}
+td button{padding:0;background:transparent;border:0;color:#135995;font-weight:600}
+figure{margin:14px 0}figure .row{gap:5px}figure button{font-size:12px;padding:3px 10px}
+svg{display:block;width:100%;height:auto;min-width:650px}svg [data-layer]{cursor:pointer}svg [data-layer]:hover rect{stroke:#142e48;stroke-width:2px}
+.legend{gap:16px;font-size:13px;color:var(--muted)}.swatch{display:inline-block;border-radius:2px;width:10px;height:10px;margin-right:6px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:24px}.split>*{min-width:0}.split svg{min-width:360px}
+hr{margin:20px 0;border:none;border-top:1px solid var(--line)}
+.detail{display:flex;gap:8px 22px;flex-wrap:wrap;font-size:14px;background:#f3f7fa;padding:12px 16px;border-radius:6px}.detail b{color:var(--teal)}
+details{margin-top:14px}summary{cursor:pointer;font-size:14px;color:var(--blue);font-weight:600}
+footer{margin:22px 0 34px;color:var(--muted);font-size:13px}
+@media(max-width:820px){.stats{grid-template-columns:1fr 1fr}.stat{border-bottom:1px solid var(--line);padding:10px 13px}
+.split{display:block}section{padding:16px}.switch{position:static}.bar{padding:12px 0}nav{display:none}h2{font-size:19px}
+.hero{margin:18px 0 8px}.row{gap:8px}.stat small{font-size:12px}label{display:flex;align-items:center} .bar button{padding:4px 7px}}
+@media print{@page{size:A4 portrait;margin:10mm}body{background:white;font-size:12px;print-color-adjust:exact;-webkit-print-color-adjust:exact}main,.bar{width:100%}nav,button:not(td button),.switch select,details:not([open]){display:none}.switch{position:static}section{padding:12px;margin:13px 0}td,th{font-size:11px;padding:5px}h1{font-size:24px}h2{font-size:18px}figure,.stats,.detail,.table,.note,.row{break-inside:avoid}svg{min-width:0;max-height:520px}.bar{min-height:34px}.hero{margin:12px 0}.plot,.table{overflow:visible}}
+@media print{
+body{line-height:1.4}p,small,.legend,.note,.stat small{font-size:11px}
+h3{font-size:14px}.note,.detail{padding:7px 9px}.detail{font-size:12px}
+figure{margin:10px 0}hr{margin:10px 0}.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stats{grid-template-columns:repeat(4,1fr)}.stat{padding:8px 10px}.stat b{font-size:19px}.stat span{font-size:12px}
+section{margin:9px 0;padding:12px}#activation,#disk{break-inside:avoid}
+#requests{break-inside:avoid}.ctrl label{display:none}td button{font-size:11px}
+#info{font-weight:700}.switch{padding:5px 0}.hero{margin-bottom:6px}
+}
+</style>
+<header><div class="bar"><span class="brand"><b>OURO</b>　/　SSD OFFLOAD</span>
+<nav><a href="#overview">实验概览</a><a href="#activation">激活与显存</a><a href="#disk">SSD 读写</a><a href="#replay">预取回放</a></nav>
+<button id="print">打印 / 保存 PDF</button></div></header>
+<main id="overview">
+<noscript>请在支持 JavaScript 的浏览器中打开这份独立 HTML。无需联网。</noscript>
+<div class="hero row"><div><h1>训练激活与 SSD 预取</h1><p id="hardware"></p></div><span class="tag" id="mark"></span></div>
+<div class="switch row"><div class="ctrl"><label>实验配置<select id="cases"></select></label><label>独立运行<select id="runs"></select></label></div><span id="info" class="dim"></span></div>
+<div id="page"></div><footer>Ouro · 实验数据保存在此页面中。时间单位为 ms，容量和带宽采用二进制单位。缺测值记作「—」。</footer>
+</main>
+<script type="application/json" id="results"><!--OURO_DATA--></script>
+<script>
+"use strict";
+const db=JSON.parse(document.getElementById("results").textContent,(k,v)=>typeof v==="string"?v.replaceAll("<","‹").replaceAll(">","›").replaceAll('"',"”"):v);
+const $=id=>document.getElementById(id), e=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const T="#057c70",B="#3367b7",O="#c76026",P="#8652a6",I="#143047",M="#557186",G="#dce6ed";
+const num=x=>typeof x==="number"&&Number.isFinite(x), dur=x=>num(x)?fmt(x,x>0&&x<1?3:2):"—";
+const fmt=(x,n=2)=>num(x)?x.toLocaleString("en-US",{maximumFractionDigits:n,minimumFractionDigits:n}):"—";
+const unit=(v,u,n=2)=>num(v)?fmt(v,n)+" "+u:"—";
+const med=xs=>{let a=xs.filter(num).sort((a,b)=>a-b),n=a.length;return n?(a[(n-1)>>1]+a[n>>1])/2:null};
+const size=n=>!num(n)?"—":n>=2**30?unit(n/2**30,"GiB"):n>=2**20?unit(n/2**20,"MiB",n%2**20?2:0):unit(n/1024,"KiB",1);
+const bytes=m=>num(m)?size(m*2**20):"—",seq=n=>n%1024===0?n/1024+"K":String(n);
+const note=(s,w=false)=>`<div class="note ${w?"warn":""}">${s}</div>`;
+const opts=(items,sel)=>items.map(([v,label])=>`<option value="${e(v)}" ${String(v)===String(sel)?"selected":""}>${e(label)}</option>`).join("");
+const sw=(color,s)=>`<span><i class="swatch" style="background:${color}"></i>${e(s)}</span>`;
+const legend=items=>`<div class="legend">${items.map(i=>sw(...i)).join("")}</div>`;
+const tags={main:"主实验",check:"数值校验",long:"长序列对照",stress:"压力测试",toy:"CPU 自检",single:"单项实验"};
+const pol={first:"首轮",last:"末轮",longest:"最长复用间隔",uniform:"各轮均匀"}, colors={first:T,uniform:B,longest:P,last:O};
+const modeName={live:"真实 SSD 请求",mean:"平均延迟模拟",p99:"P99 压力情景"};
+const lab=c=>c.seq?`${tags[c.kind]||"实验"} · ${seq(c.seq)} × Batch ${c.batch}`:c.name;
+const stat=(s,v,foot)=>`<div class="stat"><span>${s}</span><b>${v}</b><small>${foot}</small></div>`;
+const table=(heads,rows,id="")=>`<div class="table"><table id="${id}"><thead><tr>${heads.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
+const tr=(cells,attrs="")=>`<tr ${attrs}>${cells.map(c=>"<td>"+c+"</td>").join("")}</tr>`;
+const svg=(s,h,w=1000)=>`<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" font-family="Arial,PingFang SC,Microsoft YaHei,sans-serif" font-size="13" fill="${I}"><rect width="100%" height="100%" fill="white"/>${s}</svg>`;
+const text=(x,y,s,color=I,a="start",sz=13,weight=400)=>`<text x="${x}" y="${y}" fill="${color}" text-anchor="${a}" font-size="${sz}" font-weight="${weight}">${e(s)}</text>`;
+const line=(x,y,u,v,stroke=G,width=1,dash="")=>`<line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/>`;
+const rect=(x,y,w,h,color,r=2)=>`<rect x="${x}" y="${y}" width="${Math.max(0,w)}" height="${Math.max(0,h)}" rx="${r}" fill="${color}"/>`;
+const path=(pts,color,dash="")=>`<polyline points="${pts.map(p=>p.join(",")).join(" ")}" fill="none" stroke="${color}" stroke-width="2.4" stroke-dasharray="${dash}" stroke-linejoin="round"/>`;
+const tip=(s,v)=>`<g><title>${e(s)}</title>${v}</g>`;
+const fig=(id,title,chart,key="")=>`<figure id="${id}"><div class="row"><h3>${title}</h3><button data-save="${id}">保存 PNG</button></div><div class="plot">${chart}</div>${key}</figure>`;
+function savePNG(id){
+ const node=$(id).querySelector("svg").cloneNode(true),v=node.viewBox.baseVal,can=document.createElement("canvas");
+ const width=v.width,height=v.height,scale=2;
+ node.setAttribute("width",width);node.setAttribute("height",height);
+ const labels=[...$(id).querySelectorAll(".legend span")].map(el=>[el.querySelector("i").style.backgroundColor,el.textContent]);
+ const title=$(id).querySelector("h3").textContent;
+ const replayChart=id==="sweep"||id==="requests";
+ const caption=[lab(active),"第 "+active.run+" 次",replayChart?modeName[mode]:"",id==="heat"?"× 为未计入释放量的输入":""].filter(Boolean).join("   /   ");
+ can.width=(width+36)*scale;can.height=(height+104+(labels.length?18:0))*scale;
+ const ctx=can.getContext("2d");ctx.scale(scale,scale);ctx.fillStyle="white";ctx.fillRect(0,0,can.width,can.height);
+ ctx.fillStyle=I;ctx.font="bold 18px sans-serif";ctx.fillText(title,18,28,width);
+ ctx.fillStyle=M;ctx.font="13px sans-serif";ctx.fillText(caption,18,51,width);
+ let x=18;for(const [col,label] of labels){ctx.fillStyle=col;ctx.fillRect(x,height+81,10,10);ctx.fillStyle=M;ctx.fillText(label,x+15,height+91);x+=ctx.measureText(label).width+37}
+ const src=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(node)],{type:"image/svg+xml;charset=utf-8"}));
+ const pic=new Image();pic.onload=()=>{ctx.drawImage(pic,18,64,width,height);
+ const a=document.createElement("a");a.href=can.toDataURL("image/png");a.download=`${active.name}_${id}.png`;a.click();URL.revokeObjectURL(src)};pic.src=src
+}
+const order=["check","main","long","stress","toy","single"];
+const groups=[...new Set(db.cases.map(lab))].map(k=>db.cases.filter(c=>lab(c)===k)).sort((a,b)=>order.indexOf(a[0].kind)-order.indexOf(b[0].kind));
+let group=groups.findIndex(a=>a.some(c=>c.kind==="main"&&c.summary.length));
+if(group<0)group=Math.max(0,groups.findIndex(a=>a.some(c=>c.summary.length)));
+let active,layer,scenario,mode,curve;
+const ok=c=>c.status==="ok";
+const chosen=c=>c.summary.find(s=>s.mode==="live"&&s.policy==="first"&&s.lead>0);
+function overview(c){
+ const rows=groups.map((arr,i)=>{
+ const good=arr.filter(ok),r=good.map(chosen).filter(Boolean),oom=arr.filter(x=>x.status==="oom").length;
+ const count=good.length+"/"+arr.length+(oom?" · "+oom+" OOM":"");
+ return tr([`<button data-case="${i}">${e(lab(arr[0]))}</button>`,count,dur(med(good.map(x=>x.ms))),fmt(med(good.map(x=>x.tps)),0),size(med(good.map(x=>x.peak))),dur(med(r.map(x=>x.stall_sum_ms))),bytes(med(r.map(x=>x.estimated_reduction_MiB)))],i===group?'class="selected"':"")});
+ let intro=c.toy?note("<strong>CPU 小模型自检</strong>　仅验证采集与回放流程。无 GPU 显存数据，主存拷贝延迟设为 0，结果不代表 B200。",true):"";
+ if(db.state==="failed"||db.state==="partial_oom")intro+=note("本次运行未全部完成，保留已写出的数据。未完成的配置不计入成功组中位数。",true);
+ if(!ok(c))intro+=note(`当前配置 · ${c.status==="oom"?"显存不足（OOM）":e(c.status)}　阶段 ${e(c.phase||"未记录")}。以下只展示已有数据。`,true);
+ if(c.ioStatus&&c.ioStatus!=="ok")intro+=note("SSD 实验未完成，回放数据可能不完整。",true);
+ if(c.ratio>1.1)intro+=note(`详细采集步比基线中位数慢 ${fmt(100*(c.ratio-1),1)}%。时间窗口可能偏长，建议缩短计算时间做敏感性复测。`,true);
+ if(db.notes.length)intro+=note(db.notes.map(e).join(" · "),true);
+ const r=chosen(c);
+ const stats=c.ms?`<div class="stats">${stat("整步耗时",unit(c.ms,"ms"),"无采集基线 · 中位数")}${stat("训练吞吐",fmt(c.tps,0),"tokens / s")}${stat("显存峰值",size(c.peak),c.gpu?"可见容量 "+size(c.gpu):"基线 · 已分配")}${stat("预计新增等待",r?dur(r.stall_sum_ms)+" ms":"—",r?"首轮预取 · 提前 "+r.lead+" 层":"未执行首轮预取")}</div>`:"";
+ let compare="";
+ if(r){const d=c.summary.find(s=>s.mode==="live"&&s.policy==="first"&&!s.lead&&s.run===r.run);
+ compare=note(`首轮每方向搬运 <b>${bytes(r.each_way_MiB)}</b>。${d?"按需读取预计等待 "+dur(d.stall_sum_ms)+" ms，":""}提前 ${r.lead} 层预取预计等待 <b>${dur(r.stall_sum_ms)} ms</b>，${r.missed} / ${r.selected} 份未按时就绪。${num(r.estimated_reduction_MiB)?"全步显存峰值预计降低 <b>"+bytes(r.estimated_reduction_MiB)+"</b>。":""}`)}
+ return intro+stats+compare+(c.ms||groups.length>1?`<section><div class="index">OVERVIEW</div><h2>各配置的训练表现</h2><p>按成功运行取中位数。最后两列基于首轮提前预取的真实磁盘请求，GPU 等待和显存变化为估算。</p>${table(["配置","训练完成","步时 ms","tokens/s","显存峰值","预计等待 ms","预计峰值降幅"],rows)}${c.hooks?`<div class="note">采集校验　Loss 绝对差 ${e(c.hooks.abs_loss_error)}　·　抽样梯度相对 L2 误差 ${e(c.hooks.grad_rel_l2)}</div>`:""}</section>`:"")
+}
+
+function memory(c){
+ const data=c.timeline,rows=data.filter(r=>num(r.interval_peak_B)),stop=data.at(-1)?.hi_ms;
+ if(!rows.length||!stop)return "";
+ const peak=rows.reduce((a,b)=>a.interval_peak_B>=b.interval_peak_B?a:b);
+ const lim=Math.max(...rows.map(r=>Math.max(r.interval_peak_B,r.interval_reserved_B||0)))*1.09;
+ const x=t=>59+t*924/stop,y=v=>240-v*193/lim;
+ let s="";
+ const ts=["forward","backward","adamw","end"].map(n=>data.find(r=>r.event===n)?.hi_ms);
+ for(let i=0;i<3;i++)if(num(ts[i])&&num(ts[i+1])){
+ let a=x(ts[i]),b=x(ts[i+1]);
+ s+=rect(a,35,b-a,205,["#f0f8f7","#f2f6fd","#fef5e9"][i],0)+text((a+b)/2,24,["前向","反向","更新"][i],M,"middle",12);
+ }
+ for(let i=0;i<=4;i++){const v=lim*i/4; s+=line(59,y(v),983,y(v))+text(51,y(v)+4,fmt(v/2**30,1),M,"end")}
+ for(let i=0;i<=8;i++){const t=i*stop/8;s+=text(x(t),261,fmt(t,1),M,i===8?"end":"middle",12)}
+ for(const [field,color,dash] of [["interval_reserved_B","#869aaa","5 4"],["allocated_B",T,""],["interval_peak_B",B,""]]){
+ let points=rows.filter(r=>num(r[field])).map(r=>[x(r.hi_ms),y(r[field])]);if(points.length)s+=path(points,color,dash)
+ }
+ const a=x(peak.hi_ms),b=y(peak.interval_peak_B);
+ s+=line(a,35,a,240,O,1.5,"5 4")+`<circle cx="${a}" cy="${b}" r="5" fill="${O}"/>`+text(a+(a>740?-9:9),b-9,"峰值 "+size(peak.interval_peak_B),O,a>740?"end":"start",13,700);
+ return fig("memory","显存随训练进度的变化　·　GiB / ms",svg(s,271),legend([[T,"已分配"],[B,"区间峰值"],["#869aaa","预留峰值"],[O,`峰值区间 ${dur(peak.lo_ms)}–${dur(peak.hi_ms)} ms`]]))
+}
+function heat(c){
+ const xs=c.tensors;if(!xs.length)return "";
+ const n=Math.max(...xs.map(r=>r.layer)),loops=[...new Set(xs.map(r=>r.loop))],mx=Math.max(...xs.map(r=>r.reuse_ms),1e-9);
+ const w=Math.max(1000,178+n*31),dw=(w-182)/n;
+ let s=text(5,17,"层号",M)+text(w-5,17,"中位数",M,"end");
+ for(let k=0;k<n;k++)s+=text(73+(k+.5)*dw,17,k+1,M,"middle",12);
+ loops.forEach((r,i)=>{
+ let cells=xs.filter(t=>t.loop===r),yy=26+38*i;
+ s+=text(5,yy+21,"第 "+r+" 轮",I,"start",14,600)+text(w-5,yy+21,dur(med(cells.map(t=>t.reuse_ms)))+" ms",T,"end",13,650);
+ for(let v of cells){
+ let x=73+(v.layer-1)*dw,z=Math.min(1,v.reuse_ms/mx),fill="rgb("+[230-228*z,245-133*z,244-139*z].map(Math.round).join(",")+")";
+ s+=`<g data-layer="${v.logical}" role="button" tabindex="0" aria-label="第 ${v.loop} 轮第 ${v.layer} 层"><title>第 ${v.loop} 轮 · 第 ${v.layer} 层 · ${dur(v.reuse_ms)} ms</title>${rect(x,yy,dw-3,33,fill,4)}${!v.exclusive?text(x+dw/2-1,yy+23,"×",z>.55?"white":M,"middle",18):""}</g>`
+ }
+ });
+ return fig("heat","各层激活的复用间隔",svg(s,30+38*loops.length,w),legend([["#e6f5f4","短"],["#78b5b0","中"],[T,"长 · 最长 "+dur(mx)+" ms"]])+'<small>点击色块查看该层时间。× 表示存在其他引用或尚未确认释放，不计入可释放量。</small>')+'<div id="inspect"></div>'
+}
+function inspect(id){
+ const c=active,v=c.tensors.find(x=>x.logical===id)||c.tensors[0]; if(!v||!$("inspect"))return;
+ layer=v.logical;
+ document.querySelectorAll("[data-layer]").forEach(n=>{n.setAttribute("aria-pressed",+n.dataset.layer===layer);const r=n.querySelector("rect");r.setAttribute("stroke",+n.dataset.layer===layer?O:"none");r.setAttribute("stroke-width",3)});
+ const total=c.timeline.at(-1)?.hi_ms||Math.max(...c.tensors.map(x=>x.first_unpack_ms));const x=t=>12+976*t/total;
+ const f=x(v.fwd_end_ms),b=x(v.first_unpack_ms),mid=(f+b)/2;
+ let s=rect(12,25,976,11,"#e8edf1",5)+rect(f,25,Math.max(2,b-f),11,T,3)+line(f,17,f,42,T,2)+line(b,17,b,42,T,2);
+ s+=text(Math.min(965,Math.max(45,mid)),13,dur(v.reuse_ms)+" ms",T,"middle",13,650)+text(12,55,"前向结束 "+dur(v.fwd_end_ms)+" ms",M)+text(988,55,"反向首次访问 "+dur(v.first_unpack_ms)+" ms",M,"end");
+ $("inspect").innerHTML=`<div class="plot">${svg(s,63)}</div><div class="detail"><b>第 ${v.loop} 轮 · 第 ${v.layer} 层</b><span>输入 ${size(v.bytes)}</span><span>可用窗口 ${dur(v.reuse_ms)} ms</span><span>释放观察区间 ${num(v.storage_free_hi_ms)?dur(v.storage_free_lo_ms)+"–"+dur(v.storage_free_hi_ms)+" ms":"未捕获"}</span><span>${v.exclusive?"独占输入":"未计入释放量"}</span></div>`
+}
+function exp1(c){
+ if(!c.tensors.length&&!c.steps.length&&!c.timeline.length)return "";
+ let s="";
+ if(c.steps.length){
+ const data=c.steps,keys=["fwd_ms","bwd_ms","adam_ms"],v=keys.map(k=>med(data.map(r=>r[k]))),total=v.reduce((a,b)=>a+b,0)||1;
+ let bars="",left=0;
+ v.forEach((h,i)=>{const w=1000*h/total;bars+=rect(left,2,w,14,[T,B,"#eea75c"][i],0);left+=w});
+ s=`<div class="row"><h3>基线各阶段耗时中位数</h3><small>${data.length} 个计时步　·　采集步 / 基线 ${fmt(c.ratio)}×</small></div><div class="plot">${svg(bars,20)}</div>${legend([[T,"前向 "+dur(v[0])+" ms"],[B,"反向 "+dur(v[1])+" ms"],["#eea75c","AdamW "+dur(v[2])+" ms"]])}<details><summary>逐步训练数据</summary>${table(["步","总耗时 ms","前向 ms","反向 ms","AdamW ms","Loss","显存峰值"],data.map(t=>tr([t.idx,dur(t.wall_ms),dur(t.fwd_ms),dur(t.bwd_ms),dur(t.adam_ms),fmt(t.loss,5),size(t.peak_B)])))}</details><hr>`}
+ return `<section id="activation"><div class="index">EXP 1　 /　TRAINING</div><h2>激活在显存中停留多久</h2><p>复用间隔从本层前向结束算到反向首次取用。独占输入的实际可释放时间还取决于传输进度。</p>${s}${memory(c)}${heat(c)}</section>`
+}
+function bars(rows,metric,label){
+ let s="",high=Math.max(...rows.map(x=>x[metric]||0),.0001),last=0,y=4;
+ for(let r of rows){
+ if(last&&last!==r.qd)y+=10;
+ let name={read:"读",write:"写",mixed:"混合"}[r.profile],color={read:T,write:B,mixed:P}[r.profile],v=r[metric];
+ s+=text(0,y+16,"QD "+r.qd+" · "+name,M)+rect(89,y+4,304,14,"#eff3f6",3)+rect(89,y+4,304*v/high,14,color,3)+text(488,y+16,dur(v),I,"end",13,600);
+ last=r.qd;y+=27
+ }
+ return fig(metric,label,svg(s,y,490));
+}
+function disk(c){
+ let all=c.bandwidth.filter(v=>v.profile!=="mixed"||v.op==="all");
+ if(!all.length)return "";
+ const types=["read","write","mixed"],rows=[];
+ for(let q of [...new Set(all.map(x=>x.qd))].sort((a,b)=>a-b))for(let profile of types){
+ const vs=all.filter(x=>x.qd===q&&x.profile===profile);if(vs.length)rows.push({qd:q,profile,GiB_s:med(vs.map(t=>t.GiB_s)),p99_ms:med(vs.map(t=>t.p99_ms))})}
+ const link=c.link;
+ return `<section id="disk"><div class="index">EXP 2　 /　DIRECT I/O</div><div class="row"><h2>本地磁盘的读写表现</h2><span class="tag">${size(c.block)} / 请求　·　${c.reused?"复用同块大小的校准":"O_DIRECT"}</span></div><p>混合负载为读写各半，显示合计带宽。多次校准按各次结果取中位数。回放使用 QD 1。</p><div class="split">${bars(rows,"GiB_s","吞吐　·　GiB/s")}${bars(rows,"p99_ms","P99 延迟　·　ms")}</div>
+ ${num(link.d2h_GiB_s)?`<div class="detail"><b>同尺寸主存拷贝</b><span>GPU → 主存　${fmt(link.d2h_GiB_s)} GiB/s · ${dur(link.d2h_ms)} ms</span><span>主存 → GPU　${fmt(link.h2d_GiB_s)} GiB/s · ${dur(link.h2d_ms)} ms</span></div>`:""}
+ ${all.some(r=>r.count<100)?note("部分校准项少于 100 个请求，P99 可能接近样本最大值。建议增加请求数后再判断尾延迟。",true):""}
+ <details><summary>查看延迟分布与样本数</summary>${table(["负载","QD","重复","请求数","GiB/s","P50 ms","P95 ms","P99 ms"],c.bandwidth.map(r=>tr([e(r.profile)+" · "+e(r.op),r.qd,r.rep,r.count,fmt(r.GiB_s,3),dur(r.p50_ms),dur(r.p95_ms),dur(r.p99_ms)])))}</details></section>`
+}
+function sweep(rows){
+ const xs=[...new Set(rows.map(r=>r.lead))].sort((a,b)=>a-b);if(xs.length<2)return "";
+ const top=Math.max(...rows.map(r=>r.stall_sum_ms),0.001)*1.1,x=v=>70+895*xs.indexOf(v)/(xs.length-1),y=v=>212-188*v/top;
+ let s="",keys=[],same=false;
+ for(let i=0;i<=4;i++){const v=i*top/4;s+=line(70,y(v),965,y(v))+text(62,y(v)+4,dur(v),M,"end")}
+ for(let v of xs)s+=text(x(v),235,v===0?"按需":v+" 层",M,"middle");
+ for(let p of ["last","uniform","longest","first"]){
+ const rr=rows.filter(r=>r.policy===p).sort((a,b)=>a.lead-b.lead);if(!rr.length)continue;
+ if(p==="longest"&&mode!=="live"&&rr.every(r=>r.same_as_first&&rows.some(a=>a.policy==="first"&&a.lead===r.lead&&a.stall_sum_ms===r.stall_sum_ms))){same=true;continue}
+ const col=colors[p],width=p==="first"?4.8:3.5;
+ keys.push([col,pol[p]]);s+=path(rr.map(r=>[x(r.lead),y(r.stall_sum_ms)]),col,p==="longest"?"5 3":"");
+ for(let r of rr)s+=`<g data-pick="${active.summary.indexOf(r)}" style="cursor:pointer"><title>${pol[p]} · 提前 ${r.lead} 层 · ${dur(r.stall_sum_ms)} ms</title><circle cx="${x(r.lead)}" cy="${y(r.stall_sum_ms)}" r="${r===active.summary[scenario]?7:width}" fill="${col}" stroke="white" stroke-width="1.2"/></g>`
+ }
+ return fig("sweep","不同预取深度下的预计总等待　·　ms",svg(s,247),legend(keys))+
+ `<small>横轴等距列出已测提前层数。点击圆点或在表格中选择一组查看逐层回放。${same?"最长复用间隔与首轮策略选中相同输入，已合并重合曲线。":""}</small>`
+}
+const policy=r=>pol[r.policy]||e(r.policy),leadName=r=>r.lead?`提前 ${r.lead} 层`:"按需读取";
+function gantt(r,ix){
+ const rows=active.layers[ix].map(x=>Object.fromEntries(db.fields.map((f,i)=>[f,x[i]])));
+ if(!rows.length)return "";
+ const end=Math.max(1,...rows.map(x=>Math.max(x.gpu_ready_ms,x.shifted_need_ms)));
+ const X=t=>108+789*t/end;
+ let s=text(3,19,"轮次 / 层号",M)+text(998,19,"等待 ms",M,"end");
+ for(let i=0;i<=6;i++){const v=i*end/6;s+=text(X(v),19,fmt(v,1),M,"middle",12)+line(X(v),27,X(v),29+22*rows.length)}
+ rows.forEach((v,j)=>{
+ const y=29+j*22,late=v.stall_ms>0;
+ let block=text(3,y+14,`R${v.loop} · L${String(v.layer).padStart(2,"0")}${v.exclusive?"":" ×"}`,I,"start",12);
+ const w=X(v.w_start_ms),z=X(v.r_start_ms),b=X(v.shifted_need_ms),c=X(v.gpu_ready_ms);
+ block+=line(w,y+9,b,y+9,"#dce6ee",1.7)+rect(w,y+4,Math.max(2,X(v.w_end_ms)-w),10,B,1)+rect(z,y+4,Math.max(2,X(v.r_end_ms)-z),10,T,1);
+ block+=line(b,y+1,b,y+17,I,1.8);
+ if(late)block+=rect(b,y+14,Math.max(c-b,2),3,O,1);
+ block+=text(998,y+14,dur(v.stall_ms),late?O:M,"end",12,late?700:400);
+ s+=tip(`第 ${v.loop} 轮第 ${v.layer} 层 · 写 ${dur(v.w_start_ms)}–${dur(v.w_end_ms)} ms · 读 ${dur(v.r_start_ms)}–${dur(v.r_end_ms)} ms · 就绪 ${dur(v.gpu_ready_ms)} ms · 需用 ${dur(v.shifted_need_ms)} ms`,block)
+ });
+ const worst=rows.reduce((a,b)=>a.stall_ms>=b.stall_ms?a:b);
+ return fig("requests",`${policy(r)} · ${leadName(r)} · 分层 I/O 时间线（ms）`,svg(s,34+22*rows.length),
+ legend([[B,"SSD 写入"],[T,"SSD 读取"],[I,"反向需用时刻"],[O,"预计等待"]]))+
+ `<div class="detail">${worst.stall_ms>0?`<b>等待最长 · 第 ${worst.loop} 轮第 ${worst.layer} 层</b><span>反向需用 ${dur(worst.shifted_need_ms)} ms</span><span>预计就绪 ${dur(worst.gpu_ready_ms)} ms</span><span class="late">等待 ${dur(worst.stall_ms)} ms</span>`:"<b>本组所有输入均预计按时就绪</b>"}<span>${rows.length} 份输入</span></div><p>按反向访问顺序排列。竖线已包含此前等待带来的顺延，× 标记非独占或释放未确认的输入。极短请求至少绘制 2 个单位宽，悬停查看具体时间。</p>`
+}
+function replay(){
+ const c=active,s=c.summary;if(!s.length)return;
+ const modes=["live","mean","p99"].filter(m=>s.some(x=>x.mode===m));
+ if(!modes.includes(mode))mode=modes[0];
+ const sets=[...new Set(s.filter(x=>x.mode===mode).map(x=>x.run))];
+ if(!sets.includes(curve))curve=sets[0];
+ const rows=s.filter(v=>v.mode===mode&&v.run===curve).sort((a,b)=>a.lead-b.lead||a.policy.localeCompare(b.policy));
+ if(!rows.includes(s[scenario]))scenario=s.indexOf(rows.find(x=>x.policy==="first"&&x.lead===2)||rows.find(x=>x.policy==="first"&&x.lead>0)||rows[0]);
+ const r=s[scenario];
+ const explanation={live:"按训练时间线实际提交磁盘请求。GPU 已结束训练，等待、就绪时刻和显存收益由回放估算。",mean:"模拟每一次读写均耗时 QD 1 实测均值，主存拷贝使用中位数。",p99:"每次请求均使用对应 P99，表示压力情景。不能据此推断真实训练步的 P99。"};
+ const first=rows.filter(v=>v.policy==="first"&&v.lead>0),zero=first.find(v=>v.missed===0);
+ const advice=first.length?(zero?`首轮策略中，已测点最早在提前 <b>${zero.lead} 层</b> 时实现零等待。`:`已测首轮预取深度下仍有延迟。最短预计等待为 <b>${dur(Math.min(...first.map(t=>t.stall_sum_ms)))} ms</b>。`):"";
+ const actions=`<div class="ctrl"><label>数据来源<select id="mode">${opts(modes.map(m=>[m,modeName[m]]),mode)}</select></label>${sets.length>1?`<label>回放轮次<select id="curve">${opts(sets.map(v=>[v,v]),curve)}</select></label>`:""}</div>`;
+ const sel=`<label>查看策略<select id="scenario">${opts(rows.map(v=>[s.indexOf(v),policy(v)+" · "+leadName(v)]),scenario)}</select></label>`;
+ const reduced=num(r.estimated_reduction_MiB)?`<div class="detail"><span>峰值时已移出 GPU　<b>${bytes(r.released_at_peak_MiB)}</b></span><span>其中已写入 SSD　<b>${bytes(r.on_ssd_at_peak_MiB)}</b></span><span>整步峰值预计降低　<b>${bytes(r.estimated_reduction_MiB)}</b></span></div>`:"";
+ const details=table(["策略","提前层数","单向数据量","预计超时数","预计等待 ms","步时增幅估计","预计峰值降幅"],rows.map(v=>tr([`<button data-pick="${s.indexOf(v)}">${policy(v)}</button>`,v.lead,bytes(v.each_way_MiB),`${v.missed} / ${v.selected}`,`<b class="${v.stall_sum_ms?"late":"good"}">${dur(v.stall_sum_ms)}</b>`,fmt(v.extra_pct,2)+"%",bytes(v.estimated_reduction_MiB)],`data-row="${s.indexOf(v)}" class="${v===r?"selected":""}"`)),"strategies");
+ $("replay").innerHTML=`<div class="index">EXP 2　 /　PREFETCH</div><div class="row"><h2>预取能否赶上反向计算</h2>${actions}</div>
+ <p>${explanation[mode]}　写缓冲 ${r.staging_slots} 份，预取缓冲 ${r.prefetch_slots} 份，计算时间倍率 ${r.compute_scale}×。</p>
+ ${advice?note(advice):""}${sweep(rows)}
+ <div class="row" style="margin:16px 0"><span class="tag">${modeName[mode]}　·　QD 1</span>${sel}</div>
+ ${reduced}${rows.length>6?`<details id="longrows"><summary>查看 ${rows.length} 组策略明细</summary>${details}</details>`:details}
+ ${gantt(r,scenario)}<hr><small>估算不覆盖真实训练并发时的总线竞争、分配和碎片开销。峰值降幅按全部区间重新取最大值。单步增幅以该次回放的计算时长为分母，不能直接作为训练提速结论。</small>`;
+ $("mode").onchange=ev=>{mode=ev.target.value;scenario=-1;replay()};
+ if($("curve"))$("curve").onchange=ev=>{curve=Number(ev.target.value);scenario=-1;replay()};
+ $("scenario").onchange=ev=>pickScenario(+ev.target.value)
+}
+function pickScenario(i){
+ const op=$("longrows")?.open;scenario=i;replay();if(op&&$("longrows"))$("longrows").open=true
+}
+function render(i){
+ active=groups[group][i];const c=active;mode="live";curve=1;scenario=-1;
+ $("cases").value=group;$("runs").innerHTML=opts(groups[group].map((x,j)=>[j,"第 "+x.run+" 次"+(ok(x)?"":(" · "+x.status))]),i);
+ $("hardware").textContent=[c.model,c.device,c.dtype,c.head==="merged"?"合并投影":c.head?"逐轮投影":null].filter(Boolean).join("　·　")||"SSD 独立校准";
+ $("mark").textContent=c.toy?"CPU 自检":c.status==="oom"?"OOM":c.tensors.length?c.tensors.length+" 个逻辑层":"磁盘数据";
+ $("info").textContent=[c.seq?seq(c.seq)+" × Batch "+c.batch:"",c.loops?c.loops+" 轮":"","第 "+c.run+" 次",c.block?size(c.block)+" / 份":""].filter(Boolean).join(" · ");
+ $("page").innerHTML=overview(c)+exp1(c)+disk(c)+(c.summary.length?'<section id="replay"></section>':"");
+ inspect(layer);replay();
+ document.querySelectorAll("nav a").forEach(a=>a.hidden=!$(a.hash.slice(1)));
+}
+function change(g){group=g;render(Math.max(0,groups[g].findIndex(ok)))}
+$("print").onclick=()=>window.print();
+$("cases").innerHTML=opts(groups.map((arr,i)=>[i,lab(arr[0])]),group);
+$("cases").onchange=ev=>change(+ev.target.value);
+$("runs").onchange=ev=>render(+ev.target.value);
+$("page").onclick=ev=>{
+ const v=ev.target.closest("[data-save],[data-layer],[data-pick],[data-case],[data-row]");if(!v)return;
+ const d=v.dataset;
+ if(d.save)savePNG(d.save);else if(d.layer)inspect(+d.layer);else if(d.case!=null)change(+d.case);else pickScenario(Number(d.pick??d.row))
+};
+$("page").onkeydown=ev=>{if(ev.target.dataset.layer&&["Enter"," "].includes(ev.key)){ev.preventDefault();inspect(+ev.target.dataset.layer)}};
+change(group);
+</script>
+</html>
