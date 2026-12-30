@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import os
@@ -12,6 +13,8 @@ import torch.nn.functional as F
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
+ENV_FILE = Path(__file__).resolve().with_name(".env")
+MODEL_KEY = "OURO_MODEL_DIR"
 MODEL = "ByteDance/Ouro-1.4B"
 REV = "574fa66cb8bf5abdc979642d01cf2b79b16bfab1"
 SHA = "58872a72616c736595b8b7662079c5b12c5a162ec16eae94f21c348dfa9885af"
@@ -40,9 +43,37 @@ def load_config(path):
     return cfg
 
 
-def files(directory):
-    """Use a caller-supplied offline directory or populate ./Ouro-1.4B once."""
-    root = Path(directory).expanduser() if directory else Path.cwd() / "Ouro-1.4B"
+def _configured_path(value):
+    if not value or not value.strip() or any(c in value for c in "\r\n\0"):
+        raise ValueError(f"Set a non-empty {MODEL_KEY} directory in {ENV_FILE}")
+    root = ENV_FILE.parent / Path(value).expanduser()
+    if root.exists() and not root.is_dir():
+        raise NotADirectoryError(root)
+    return root
+
+
+def model_dir(directory=None):
+    """Resolve the offline override, repository .env, or legacy working-directory default."""
+    if directory:
+        return Path(directory).expanduser()
+    if not ENV_FILE.exists():
+        return Path.cwd() / "Ouro-1.4B"
+    from dotenv import dotenv_values
+
+    return _configured_path(dotenv_values(ENV_FILE, interpolate=False).get(MODEL_KEY))
+
+
+def configure_model_dir(value):
+    """Update only the model location. Keep unrelated local settings intact."""
+    from dotenv import set_key
+
+    _configured_path(value)
+    set_key(ENV_FILE, MODEL_KEY, value)
+
+
+def files(directory=None):
+    """Use local weights first. Only an explicit --model-dir forbids downloading missing files."""
+    root = model_dir(directory)
     paths = root / "config.json", root / "model.safetensors"
     print(f"Model directory: {root.absolute()}", flush=True)
     missing = [path for path in paths if not path.is_file()]
@@ -58,6 +89,27 @@ def files(directory):
     for path in missing:
         hf_hub_download(MODEL, path.name, revision=REV, local_dir=str(root), token=False)
     return paths
+
+
+def model_cli():
+    parser = argparse.ArgumentParser(description="Show or configure the Ouro model folder.")
+    parser.add_argument(
+        "--configure", action="store_true", help="prompt for and save OURO_MODEL_DIR in .env"
+    )
+    parser.add_argument("--download", action="store_true", help="fetch missing files without training")
+    args = parser.parse_args()
+    try:
+        if args.configure:
+            value = input("Ouro 模型目录（直接存放 config.json 和 model.safetensors）> ").strip()
+            configure_model_dir(value)
+            print(f"Saved {MODEL_KEY} in {ENV_FILE}")
+        if args.download:
+            for path in files():
+                print(path)
+        else:
+            print(f"Model directory: {model_dir()}")
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
 
 
 def digest(path):
@@ -233,3 +285,7 @@ class Trainer:
             .detach()
             .cpu()
         )
+
+
+if __name__ == "__main__":
+    model_cli()
