@@ -17,6 +17,36 @@ from pathlib import Path
 from common import GIB, MIB, qtile
 
 NS = 1_000_000
+ENV_FILE = Path(__file__).resolve().with_name(".env")
+
+
+def ssd_directory(override=None):
+    """Resolve --ssd-dir first, then the repository .env. Never guess a disk."""
+    value = override
+    if value is None and ENV_FILE.is_file():
+        from dotenv import dotenv_values
+
+        value = dotenv_values(ENV_FILE, interpolate=False).get("SSD_DIR")
+    if not value or not value.strip() or any(c in value for c in "\r\n\0"):
+        raise ValueError(
+            "Set SSD_DIR in .env with python3 run_b200.py --configure-ssd or pass --ssd-dir."
+        )
+    path = Path(value).expanduser()
+    if override is None:
+        path = ENV_FILE.parent / path
+    if not path.is_dir():
+        raise ValueError(f"SSD directory does not exist or is not a directory: {path}")
+    return str(path.resolve(strict=True))
+
+
+def save_ssd_directory(folder):
+    """Save a verified SSD path while preserving existing local settings."""
+    from dotenv import set_key
+
+    if not ENV_FILE.exists():
+        # A newly created .env also needs a valid default model location.
+        set_key(ENV_FILE, "OURO_MODEL_DIR", "./Ouro-1.4B")
+    set_key(ENV_FILE, "SSD_DIR", folder)
 
 
 def filesystem(folder):
