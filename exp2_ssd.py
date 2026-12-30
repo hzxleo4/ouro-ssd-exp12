@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from common import GIB, MIB, meta, new_folder, write_csv, write_json
-from direct_io import Live, Scratch, benchmark, buffer, filesystem
+from direct_io import Live, Scratch, benchmark, buffer, filesystem, ssd_directory
 from replay import Service, replay, select, validate
 
 
@@ -22,7 +22,7 @@ def cli():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--trace", type=Path, help="Exp 1 trace.json (required except --bench-only)")
     p.add_argument("--out", required=True, help="new output directory")
-    p.add_argument("--ssd-dir", help="existing directory on the target local SSD filesystem")
+    p.add_argument("--ssd-dir", help="existing local SSD directory, overrides SSD_DIR in .env")
     p.add_argument("--bench-only", action="store_true", help="standalone calibration, no replay")
     p.add_argument("--block-mib", type=int, default=64, help="only used without --trace")
     p.add_argument("--reuse-bench", type=Path, help="previous calibration.json, same block size")
@@ -49,8 +49,11 @@ def cli():
         p.error("--trace required for replay")
     if a.bench_only and a.reuse_bench:
         p.error("cannot reuse calibration in --bench-only mode")
-    if (not a.reuse_bench or not a.offline) and not a.ssd_dir:
-        p.error("provide --ssd-dir, or combine --reuse-bench with --offline for zero disk traffic")
+    if not (a.reuse_bench and a.offline):
+        try:
+            a.ssd_dir = ssd_directory(a.ssd_dir)
+        except (OSError, ValueError, RuntimeError) as exc:
+            p.error(str(exc))
     if not a.qds or min(a.qds) < 1 or 1 not in a.qds or max(a.qds) > 32:
         p.error("--qds must include 1 and be in [1,32]")
     if (
