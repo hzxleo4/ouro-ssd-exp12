@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 import torch
 
 import direct_io
+import dram_ssd
 import exp2_ssd
 import ouro_model as om
 import run_b200
@@ -171,7 +172,7 @@ class TestSSDConfig(unittest.TestCase):
             patch.object(run_b200, "filesystem", return_value=fs),
             self.assertRaisesRegex(OSError, "6.00"),
         ):
-            run_b200.check_ssd(a)
+            run_b200.check_ssd(run_b200.cli(["--full", "--backend", "ssd"]))
 
     def test_standalone_exp2_and_offline_replay(self):
         direct_io.save_ssd_directory(str(self.disk))
@@ -183,6 +184,87 @@ class TestSSDConfig(unittest.TestCase):
         self.env.unlink()
         with patch("sys.argv", cmd + ["--trace", "t.json", "--offline", "--reuse-bench", "b.json"]):
             self.assertIsNone(exp2_ssd.cli().ssd_dir)
+
+
+class TestDram(unittest.TestCase):
+    def test_reference_and_sizing(self):
+        p = dram_ssd.reference()
+        self.assertAlmostEqual(dram_ssd.timing(p, 256 * MIB)["read"], 1000 * 0.25 / 6.8)
+        self.assertAlmostEqual(dram_ssd.timing(p, 64 * MIB)["write"], 1000 * 0.0625 / 4.1)
+        self.assertEqual(dram_ssd.timing(p, 256 * MIB, True), {"read": 39.0, "write": 62.0})
+        p["summary"][0]["GiB_s"] = 0
+        with self.assertRaises(ValueError):
+            dram_ssd.timing(p, MIB)
+
+    def test_in_memory_payload_and_time_budget(self):
+        length = 8192
+        with dram_ssd.host_memory(length) as mem:
+            disk = dram_ssd.DramStore(mem, 4096, 2, dict(write=5.0, read=3.0))
+            buf = bytearray(b"b" * 4096)
+            with (
+                patch("dram_ssd.time.perf_counter", side_effect=[10.0, 10.003, 10.01]),
+                patch("dram_ssd.time.sleep") as sleep,
+            ):
+                disk.op("write", 1, buf)
+                self.assertAlmostEqual(sleep.call_args.args[0], 0.0019)
+            buf[:] = b"a" * 4096
+            disk.op("write", 0, buf)
+            disk.op("read", 1, buf)
+            self.assertEqual(buf, b"b" * 4096)
+            disk.op("read", 0, buf)
+            self.assertEqual(buf, b"a" * 4096)
+            with self.assertRaises(ValueError):
+                disk.op("write", 2, buf)
+
+    def test_profile_bypasses_disk_and_preserves_budget(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("dram_ssd.probe") as probe:
+            a = run_b200.cli(["--full", "--no-probe"])
+            self.assertEqual(a.backend, "dram")
+            self.assertEqual(run_b200.check_ssd(a), {})
+            path = Path(tmp)
+            profile = dram_ssd.prepare_profile(a, path)
+            b = run_b200.cli(["--full", "--ssd-profile", str(path / "ssd_profile.json")])
+            self.assertEqual(dram_ssd.prepare_profile(b, path), profile)
+            probe.assert_not_called()
+        self.assertEqual(dram_ssd.PROBE_WRITE, 224 * MIB)
+        self.assertEqual(dram_ssd.PROBE_READ, 208 * MIB)
+
+    def test_no_fallback_when_memory_is_exhausted(self):
+        with (
+            patch("dram_ssd.check_ram", side_effect=MemoryError),
+            patch("dram_ssd.Scratch") as scratch,
+            self.assertRaises(MemoryError),
+            dram_ssd.host_memory(8192),
+        ):
+            self.fail("allocation should fail")
+        scratch.assert_not_called()
+
+    def test_actual_checkpoint_restore_all_grads(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from train_dram import Transfers
+
+        torch.manual_seed(100)
+        torch.set_num_threads(1)
+        cfg = dict(zip(om.KEYS, (32, 3, 64, 128, 2, 16)))
+        cfg.update(rms_norm_eps=1e-5, rope_theta=10000.0)
+        net = om.Ouro(cfg)
+        ids = torch.randint(1, 128, (2, 16))
+        size = 2 * 16 * 32 * 4
+        base = net(ids, 4)
+        base.backward()
+        expected = [p.grad.clone() for p in net.parameters()]
+        net.zero_grad(set_to_none=True)
+        with dram_ssd.host_memory(3 * size) as mem, ThreadPoolExecutor(max_workers=1) as pool:
+            store = dram_ssd.DramStore(mem, size, 3, dict(read=0.1, write=0.1))
+            pipe = Transfers(store, pool, (2, 16, 32), torch.float32, ids.device)
+            with torch.autograd.graph.saved_tensors_hooks(pipe.pack, pipe.unpack):
+                measured = net(ids, 4, pipe)
+            measured.backward()
+            self.assertEqual(pipe.copied, 3)
+            torch.testing.assert_close(measured, base)
+            for weight, grad in zip(net.parameters(), expected):
+                torch.testing.assert_close(weight.grad, grad)
 
 
 class TestModel(unittest.TestCase):
