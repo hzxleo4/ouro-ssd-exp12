@@ -16,7 +16,8 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 
-TEMPLATE = Path(__file__).with_name("report_template.html")
+TEMPLATE = Path(__file__).parent / "reports" / "checkpoints.html"
+STUDY_TEMPLATE = TEMPLATE.with_name("activations.html")
 LIMIT = 64 * 1024 * 1024
 PAIR = re.compile(r"^(r(\d+)_(.+)_s(\d+)_b(\d+))_exp[12]$")
 FIELDS = (
@@ -211,6 +212,11 @@ def one(src, name, exp1, exp2, tr, base, comparison):
 def collect(path):
     src = Reader(path)
     try:
+        if "study.json" in src.names:
+            study = src.obj("study.json")
+            if study.get("schema") != 1:
+                raise ValueError("Unknown study schema")
+            return clean({"study": study})
         base = {x["case"]: x for x in src.read("baseline.csv") if x.get("case")}
         cmp = {}
         for x in src.read("comparison.csv"):
@@ -276,11 +282,16 @@ def generate(source, output=None):
         if output
         else (source / "report.html" if source.is_dir() else source.with_suffix(".html"))
     )
-    if path.suffix.lower() != ".html" or path.resolve() in (source.resolve(), TEMPLATE.resolve()):
+    if path.suffix.lower() != ".html" or path.resolve() in (
+        source.resolve(),
+        TEMPLATE.resolve(),
+        STUDY_TEMPLATE.resolve(),
+    ):
         raise ValueError("Choose a separate .html output path")
-    payload = json.dumps(collect(source), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    data = collect(source)
+    payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-    template = TEMPLATE.read_text(encoding="utf-8")
+    template = (STUDY_TEMPLATE if "study" in data else TEMPLATE).read_text(encoding="utf-8")
     if template.count("<!--OURO_DATA-->") != 1:
         raise ValueError("Report template is incomplete")
     page = template.replace("<!--OURO_DATA-->", payload)
