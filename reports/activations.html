@@ -581,6 +581,8 @@
     <script>
       "use strict";
       const S = JSON.parse(document.getElementById("data").textContent).study;
+      // Older runs contain the joint report and have no experiment tag.
+      const offloadOnly = S.experiment === "exp3";
       const P = S.policies || {},
         B = P.none || {},
         L = P.layer || {},
@@ -642,14 +644,19 @@
       const checks = (r) =>
         r.status === "ok" ? "通过" : r.status === "oom" || r.status === "profile_oom" ? "显存不足" : "未完成";
       const intro = () => {
-        $("nav").innerHTML =
-          '<a href="#memory">激活组成</a><a href="#cost">重算代价</a>' +
-          (S.exp3 ? '<a href="#prefetch">全量卸载</a>' : "");
+        const title = offloadOnly
+          ? "Exp 3 · 全量激活卸载与预取"
+          : "训练激活与重算代价" + (S.exp3 ? " · 全量卸载" : "");
+        document.title = "Ouro · " + title;
+        $("nav").innerHTML = offloadOnly
+          ? '<a href="#prefetch">全量卸载</a><a href="#readback">传输时间线</a><a href="#depths">预取开销</a>'
+          : '<a href="#memory">激活组成</a><a href="#cost">重算代价</a>' +
+            (S.exp3 ? '<a href="#prefetch">全量卸载</a>' : "");
         let t =
           '<section class="intro"><div class="eyebrow">OURO &nbsp;/&nbsp; ' +
-          (S.exp3 ? "ACTIVATIONS &amp; OFFLOADING" : "ACTIVATION STUDY") +
-          "</div><h1>训练激活与重算代价" +
-          (S.exp3 ? " · 全量卸载" : "") +
+          (offloadOnly ? "PREFETCH STUDY" : "ACTIVATION STUDY") +
+          "</div><h1>" +
+          title +
           "</h1><p>" +
           [
             S.model,
@@ -674,6 +681,22 @@
             "实验未全部完成。已保留有效数据，缺失基线时不估算增幅或隐藏率。 " + esc(S.error || S.status),
             true,
           );
+        if (offloadOnly) {
+          const sync = W.find((r) => r.lead === -1);
+          const demand = W.find((r) => r.lead === 0);
+          if (S.reference_policy === "layer") {
+            t += note("常驻参考步显存不足。仅在初始化和数值校验时使用逐层重算，所有计时组均关闭重算。", true);
+          }
+          return (
+            t +
+            '</section><div class="tiles">' +
+            tile("常驻耗时", ms(B.wall_ms), "不重算 · 前向 + 反向") +
+            tile("常驻峰值", bytes(B.peak_B), "GPU 已分配显存") +
+            tile("同步卸载", ms(sync?.wall_ms), "写入和读回都等待完成") +
+            tile("异步按需", ms(demand?.wall_ms), "预取深度 0") +
+            "</div>"
+          );
+        }
         t +=
           '</section><div class="tiles">' +
           tile("完整激活", bytes(B.saved_B), "前向保存 · 去重后") +
@@ -1048,9 +1071,11 @@
         return (
           '<div class="legend"><span><i class="dot" style="background:#06766c"></i>最快异步组</span><span><i class="dot" style="background:#23374f"></i>不卸载 · 不重算 ' +
           ms(B.wall_ms) +
-          '</span><span><i class="dot" style="background:#b76020"></i>逐层重算 ' +
-          ms(L.wall_ms) +
-          '</span></div><div class="scroll">' +
+          "</span>" +
+          (ok(L.wall_ms)
+            ? '<span><i class="dot" style="background:#b76020"></i>逐层重算 ' + ms(L.wall_ms) + "</span>"
+            : "") +
+          '</div><div class="scroll">' +
           s +
           "</svg></div>"
         );
@@ -1126,7 +1151,7 @@
           C = S.calibration || {};
         const minimum = ok(D.minimum) ? label(D.minimum) : D.baseline_ok && D.tested ? "未达标" : "无法判断";
         let s =
-          '<section class="panel" id="prefetch"><div class="heading"><div class="eyebrow">03　/　FULL ACTIVATION OFFLOAD</div><h2>提前多少层读回能减少等待？</h2><p>关闭全部重算，把完整激活按逻辑层写入限速主存。同步组逐次等待，按需组异步写入，到使用时才发起读回。</p></div>';
+          '<section class="panel" id="prefetch"><div class="heading"><div class="eyebrow">FULL ACTIVATION OFFLOAD</div><h2>提前多少层读回能减少等待？</h2><p>关闭全部重算，把完整激活按逻辑层写入限速主存。同步组逐次等待，按需组异步写入，到使用时才发起读回。</p></div>';
         if (!valid.length)
           return s + note("缺少有效的全量卸载计时，请检查主存容量、GPU 可用空间与运行日志。", true) + "</section>";
         s +=
@@ -1148,20 +1173,20 @@
           );
         }
         s +=
-          '<h3 class="blocktitle">实际传输时间线</h3><div class="buttons" id="timelinebuttons">' +
+          '<h3 id="readback" class="blocktitle">实际传输时间线</h3><div class="buttons" id="timelinebuttons">' +
           valid
             .filter((r) => r.timeline)
             .map((r) => '<button data-lead="' + esc(r.lead) + '">' + label(r.lead) + "</button>")
             .join("") +
           '</div><div id="timeplot"></div>';
         s +=
-          '<h3 class="blocktitle">预取深度与实测开销</h3>' +
+          '<h3 id="depths" class="blocktitle">预取深度与实测开销</h3>' +
           table(
             [
               "方式",
               "前反向 ms",
               "相对常驻",
-              "相对逐层重算",
+              ...(!offloadOnly ? ["相对逐层重算"] : []),
               "隐藏率",
               "较按需节省 ms",
               "峰值显存",
@@ -1174,7 +1199,7 @@
                   label(r.lead),
                   n(r.wall_ms),
                   pct(r.overhead_pct, true),
-                  pct(r.vs_layer_pct, true),
+                  ...(!offloadOnly ? [pct(r.vs_layer_pct, true)] : []),
                   pct(r.hidden_pct),
                   r.lead < 0 ? "—" : signed(r.prefetch_gain_ms),
                   bytes(r.peak_B),
@@ -1241,13 +1266,16 @@
           '<p class="subtle">按 QD1 的分方向带宽限速，混合吞吐用于对照。本实验包含真实张量搬运、主存复制与等待，无法还原 SSD 并发队列、设备垃圾回收与持续写入的尾延迟。</p></div></section>';
         return s;
       }
-      const choices = Object.keys(names).filter((k) => P[k]?.saved_B);
+      const choices = offloadOnly ? [] : Object.keys(names).filter((k) => P[k]?.saved_B);
       current = choices[0];
       $("page").innerHTML =
         intro() +
         (choices.length ? memory() + cost() : "") +
         (S.exp3 ? prefetch() : "") +
-        '<div class="foot">Ouro　/　激活实验　　原始记录见 activations.csv、recompute.csv 和 steps.csv' +
+        '<div class="foot">Ouro　/　' +
+        (offloadOnly
+          ? "Exp 3　　原始记录见 baseline.csv 和 steps.csv"
+          : "激活拆分　　原始记录见 activations.csv、recompute.csv 和 steps.csv") +
         (S.exp3 ? "，分层时间线见 transfers.csv，预取汇总见 prefetch.csv。" : "。") +
         "</div>";
       if (current) paint();
