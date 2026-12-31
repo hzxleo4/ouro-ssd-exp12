@@ -167,10 +167,54 @@ class ActivationTest(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     study.cli(["--exp3", "--toy", *flags])
 
+    def test_breakdown_has_no_offload_dependency(self):
+        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
+            target = Path(temp) / "breakdown"
+            with (
+                patch("experiments.study.calibration", side_effect=AssertionError),
+                patch("experiments.study.Pool", side_effect=AssertionError),
+                patch("experiments.study.run_exp3", side_effect=AssertionError),
+            ):
+                study.main(
+                    [
+                        "--breakdown",
+                        "--toy",
+                        "--out",
+                        str(target),
+                        "--steps",
+                        "1",
+                        "--warmup",
+                        "0",
+                        "--no-serve",
+                    ]
+                )
+            result = json.loads((target / "study.json").read_text())
+            self.assertEqual(result["experiment"], "breakdown")
+            self.assertEqual(tuple(result["policies"]), om.POLICIES)
+            self.assertEqual(result["sweep"], [])
+            self.assertNotIn("decision", result)
+            self.assertTrue((target / "recompute.csv").is_file())
+            self.assertTrue((target / "activations.csv").is_file())
+            for name in ("baseline.csv", "prefetch.csv", "transfers.csv", "ssd_profile.json"):
+                self.assertFalse((target / name).exists())
+
+    def test_default_outputs_are_separate(self):
+        a = study.cli(["--breakdown", "--toy"])
+        b = study.cli(["--exp3", "--toy"])
+        self.assertTrue(a.out.startswith("ouro_results_breakdown_"))
+        self.assertTrue(b.out.startswith("ouro_results_exp3_"))
+        self.assertFalse(a.leads)
+        self.assertIn(0, b.leads)
+
     def test_once_per_suite_and_report(self):
         with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
             target = Path(temp) / "exp"
-            with patch("storage.dram_ssd.probe", return_value=dram.reference()) as probe:
+            with (
+                patch("storage.dram_ssd.probe", return_value=dram.reference()) as probe,
+                patch("experiments.study.run_breakdown", side_effect=AssertionError),
+                patch("ouro.activations.Inventory.summary", side_effect=AssertionError),
+                patch("experiments.study.discover", wraps=discover) as catalog,
+            ):
                 study.main(
                     [
                         "--exp3",
@@ -192,11 +236,19 @@ class ActivationTest(unittest.TestCase):
             result = json.loads((target / "study.json").read_text())
             self.assertEqual(result["status"], "ok")
             self.assertEqual(result["budget"]["probe_count"], 1)
+            self.assertEqual(result["experiment"], "exp3")
+            self.assertEqual(list(result["policies"]), ["none"])
+            self.assertEqual(result["reference_policy"], "none")
+            self.assertEqual(catalog.call_count, 1)
+            self.assertEqual(catalog.call_args.args[-1], "none")
+            self.assertTrue((target / "baseline.csv").is_file())
+            self.assertTrue((target / "prefetch.csv").is_file())
+            self.assertFalse((target / "recompute.csv").exists())
+            self.assertFalse((target / "activations.csv").exists())
             self.assertEqual([x["lead"] for x in result["sweep"]], [-1, 0, 1, 2])
             self.assertEqual(
                 generate(target.with_suffix(".zip")).read_bytes(), (target / "report.html").read_bytes()
             )
-            self.assertIn("SiLU", (target / "report.html").read_text())
             self.assertTrue((target / "transfers.csv").is_file())
 
 
