@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import statistics
 
-from common import MIB, qtile
+from ouro.common import MIB, qtile
 
 
 def validate(trace):
