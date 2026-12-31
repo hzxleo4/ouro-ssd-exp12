@@ -10,8 +10,8 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from common import GIB, MIB, meta, write_csv, write_json
-from direct_io import Scratch, benchmark
+from ouro.common import GIB, MIB, meta, write_csv, write_json
+from storage.direct_io import Scratch, benchmark
 
 PROBE_BLOCK = 16 * MIB
 PROBE_COUNT = 8

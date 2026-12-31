@@ -10,14 +10,13 @@ from unittest.mock import Mock, patch
 
 import torch
 
-import direct_io
-import dram_ssd
-import exp2_ssd
-import ouro_model as om
-import run_b200
-from direct_io import Scratch
-from replay import replay, select, validate
-from trace_hooks import Trace
+from experiments import checkpoints as run_b200
+from experiments import exp2_ssd
+from experiments.replay import replay, select, validate
+from experiments.trace_hooks import Trace
+from ouro import model as om
+from storage import direct_io, dram_ssd
+from storage.direct_io import Scratch
 
 MIB = 1 << 20
 
@@ -202,8 +201,8 @@ class TestDram(unittest.TestCase):
             disk = dram_ssd.DramStore(mem, 4096, 2, dict(write=5.0, read=3.0))
             buf = bytearray(b"b" * 4096)
             with (
-                patch("dram_ssd.time.perf_counter", side_effect=[10.0, 10.003, 10.01]),
-                patch("dram_ssd.time.sleep") as sleep,
+                patch("storage.dram_ssd.time.perf_counter", side_effect=[10.0, 10.003, 10.01]),
+                patch("storage.dram_ssd.time.sleep") as sleep,
             ):
                 disk.op("write", 1, buf)
                 self.assertAlmostEqual(sleep.call_args.args[0], 0.0019)
@@ -217,7 +216,7 @@ class TestDram(unittest.TestCase):
                 disk.op("write", 2, buf)
 
     def test_profile_bypasses_disk_and_preserves_budget(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("dram_ssd.probe") as probe:
+        with tempfile.TemporaryDirectory() as tmp, patch("storage.dram_ssd.probe") as probe:
             a = run_b200.cli(["--full", "--no-probe"])
             self.assertEqual(a.backend, "dram")
             self.assertEqual(run_b200.check_ssd(a), {})
@@ -231,8 +230,8 @@ class TestDram(unittest.TestCase):
 
     def test_no_fallback_when_memory_is_exhausted(self):
         with (
-            patch("dram_ssd.check_ram", side_effect=MemoryError),
-            patch("dram_ssd.Scratch") as scratch,
+            patch("storage.dram_ssd.check_ram", side_effect=MemoryError),
+            patch("storage.dram_ssd.Scratch") as scratch,
             self.assertRaises(MemoryError),
             dram_ssd.host_memory(8192),
         ):
@@ -242,7 +241,7 @@ class TestDram(unittest.TestCase):
     def test_actual_checkpoint_restore_all_grads(self):
         from concurrent.futures import ThreadPoolExecutor
 
-        from train_dram import Transfers
+        from experiments.train_dram import Transfers
 
         torch.manual_seed(100)
         torch.set_num_threads(1)

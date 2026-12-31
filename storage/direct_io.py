@@ -14,10 +14,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from common import GIB, MIB, qtile
+from ouro.common import GIB, MIB, qtile
 
 NS = 1_000_000
-ENV_FILE = Path(__file__).resolve().with_name(".env")
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 
 def ssd_directory(override=None):
