@@ -28,12 +28,12 @@ class Runner:
         self.gpu = ids.is_cuda
         self.ref = None
 
-    def prime(self):
+    def prime(self, policy="layer"):
         # Initialize the same AdamW states as Exp 1, without changing model weights.
         tr = self.trainer
         tr.clear()
         with flash(self.args):
-            loss = tr.model(self.ids, self.args.loops, head=self.args.head, policy="layer")
+            loss = tr.model(self.ids, self.args.loops, head=self.args.head, policy=policy)
             loss.backward()
         self.ref = (float(loss.detach()), tr.sample())
         group = tr.opt.param_groups[0]
@@ -147,7 +147,8 @@ def compare(study, limit):
             continue
         t = r["wall_ms"]
         r["overhead_pct"] = 100 * (t / t0 - 1) if t0 else None
-        r["vs_layer_pct"] = 100 * (t / tc - 1) if tc else None
+        if tc:
+            r["vs_layer_pct"] = 100 * (t / tc - 1)
         r["peak_delta_B"] = (
             base["peak_B"] - r["peak_B"] if base.get("peak_B") and r.get("peak_B") else None
         )
@@ -157,6 +158,8 @@ def compare(study, limit):
             r["hidden_pct"] = (
                 100 * (serial - t) / (serial - t0) if serial and t0 and serial > t0 else None
             )
+    if study.get("experiment") == "breakdown":
+        return
     valid = [r for r in sweep if r["lead"] >= 0 and r.get("status") == "ok"]
     best = min(valid, key=lambda r: (r["wall_ms"], r["lead"]), default=None)
     acceptable = [r["lead"] for r in valid if t0 and r["overhead_pct"] <= limit]
