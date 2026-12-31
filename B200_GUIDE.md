@@ -31,6 +31,30 @@ python3 run_b200.py --exp3
 
 另见[指标口径和结果文件](docs/activations.md)。
 
+## Exp 3 可选对照 · Batch 与跨批流水
+
+已有模型和 `.env` 时在仓库根目录执行下面这一条。普通 Exp 3 的预取扫描可单独运行。
+
+```bash
+python3 run_b200.py --exp3 --pipeline
+```
+
+- 每组 8 条样本，序列 1024，4 轮。默认每项计时 1 组，不做额外预热。计时包含填充和排空。
+- 每次前向处理 1、2、4 条样本。每种大小分别测常驻、同步、异步 W1、流水 W2。W 是同时在途的微批数，两种异步策略都提前 2 个逻辑层预取。
+- 一次命令只短测一次 SSD，写 224 MiB、读 208 MiB。激活在限速主存中搬运。用 `--no-probe` 跳过短测，或加 `--ssd-profile 上次结果目录/ssd_profile.json` 保持带宽完全一致。后两种选项互斥。
+- 转发 8765 后打开 [交互报告](http://127.0.0.1:8765/)，或打开 `ouro_results_exp3_pipeline_*/report.html`。报告可切换到任意测量项的时间线。
+
+**缩小复测范围。** 如果初测中 B2 较快，固定 B2，增加微批数量，比较窗口 1、2、4。下面的命令复用参考带宽。若首轮使用了短测，比较两次数据时应把 `--no-probe` 换成上一条所述的 `--ssd-profile`。
+
+```bash
+python3 run_b200.py --exp3 --pipeline --batch 2 --global-batch 16 \
+  --windows 1,2,4 --lead 2 --warmup 1 --steps 3 --no-probe
+```
+
+**显存和主存。** 默认 B4、W2 时一组只有两个微批，主要测到填充和排空。需要稳态样本时可用 `--global-batch 16` 或 32。每多保留一个在途微批，就多一份完整激活和暂存缓冲。用 `--max-host-gib 96` 可将单项卸载缓冲限制为 96 GiB，系统及其他进程的占用另计。预算不足会跳过该项，不会改用 SSD 存放激活。
+
+**读结果。** 在 `batch_summary.csv` 先看 `pipeline_gain_pct`，正数代表流水比相同 B 的单微批异步吞吐更高。再看 `io_floor_x`，大于 1 说明即使完全隐藏计算也达不到常驻速度。若 `target_ms` 已接近 `wall_ms`，继续加深流水的空间很小。
+
 ## 原有 Exp 1 和 Exp 2
 
 **已有两个目录配置时**只需在仓库目录执行 `git pull --ff-only`。已有 `.env` 会继续生效。仅配置过模型目录时，先更新并按提示输入 SSD 目录。
