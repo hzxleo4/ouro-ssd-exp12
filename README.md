@@ -24,6 +24,16 @@ python3 run_b200.py --breakdown --no-serve && python3 run_b200.py --exp3 --no-se
 
 详见[实验设置、指标和结果文件](docs/activations.md)。旧版 Exp 1、2 仍可通过 `python3 run_b200.py --full` 运行，另见 [checkpoint 实验](docs/checkpoints.md)。
 
+## 在 Exp 3 中比较 Batch 与跨批流水
+
+```bash
+python3 run_b200.py --exp3 --pipeline
+```
+
+默认将相同 8 条样本切成 8 × 1、4 × 2、2 × 4。每种切法都测常驻、同步卸载、单微批异步和双微批流水。两种异步方式都提前 2 层读回，所有微批共用一个限速 SSD 队列。整轮只短测一次，可加 `--no-probe` 跳过。结果保存在 `ouro_results_exp3_pipeline_*/report.html`。
+
+看报告时先比较同一 B 下的**流水收益**，再看不同 B 的 tokens/s 和主存缓冲。默认每项只测 1 组，复测用 `--warmup 1 --steps 3`。详见 [B200 运行指南](B200_GUIDE.md) 和 [计时口径](docs/activations.md)。
+
 ## 项目结构
 
 | 路径 | 职责 |
