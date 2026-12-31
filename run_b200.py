@@ -14,6 +14,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+import dram_ssd as dram
 from common import GIB, MIB, new_folder, write_csv, write_json
 from direct_io import Scratch, buffer, filesystem, save_ssd_directory, ssd_directory
 
@@ -22,6 +23,12 @@ HERE = Path(__file__).resolve().parent
 
 def cli(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
+    dram.add_options(p)
+    p.add_argument(
+        "--train-dram",
+        action="store_true",
+        help="also compare actual first-loop checkpoint transfers with matched forward/backward steps",
+    )
     p.add_argument("--ssd-dir", help="existing local SSD directory, overrides SSD_DIR in .env")
     p.add_argument("--model-dir", help="offline model folder, overrides OURO_MODEL_DIR in .env")
     p.add_argument("--out", default="ouro_results_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
@@ -49,6 +56,11 @@ def cli(argv=None):
     p.add_argument("--head", choices=["original", "merged"], default="original")
     p.add_argument("--requests", type=int, help="even direct requests per benchmark case, >=8")
     a = p.parse_args(argv)
+    dram.check_options(p, a)
+    if a.configure_ssd and (a.no_probe or a.ssd_profile or a.train_dram):
+        p.error("Configure the SSD separately from replay options.")
+    if a.train_dram and a.backend != "dram":
+        p.error("--train-dram requires the DRAM backend")
     if a.steps is None:
         a.steps = 20 if a.full else 5
     if a.runs is None:
@@ -64,18 +76,22 @@ def cli(argv=None):
     try:
         if a.configure_ssd and a.ssd_dir is None:
             a.ssd_dir = input("本地 SSD 上已有的可写目录 > ").strip()
-        a.ssd_dir = ssd_directory(a.ssd_dir)
+        if not (a.ssd_profile or a.no_probe):
+            a.ssd_dir = ssd_directory(a.ssd_dir)
     except (OSError, ValueError, RuntimeError, EOFError) as exc:
         p.error(str(exc) or "Pass --ssd-dir to configure without a terminal.")
     return a
 
 
 def check_ssd(a):
+    if a.no_probe or a.ssd_profile:
+        print("No SSD probe or payload I/O. Model files and result logs are separate.", flush=True)
+        return {}
     fs = filesystem(a.ssd_dir)
     print("SSD directory:", fs["mount_dir"], flush=True)
     print("SSD mount:", fs.get("findmnt", "unknown"), flush=True)
     print(f"Free space: {fs['free_B'] / GIB:.2f} GiB", flush=True)
-    if a.full:
+    if a.full and a.backend == "ssd":
         # 24 layer inputs at BF16 width 2048. Default calibration uses up to 2 GiB.
         largest_block = max(16, a.stress_batch) * 4 * MIB
         workspace = largest_block * max(24, a.requests or 0)
@@ -83,7 +99,7 @@ def check_ssd(a):
             workspace = max(workspace, 2 * GIB)
         if fs["free_B"] < workspace + 256 * MIB:
             raise OSError(f"Need {workspace / GIB:.2f} GiB temporary space plus a 256 MiB margin")
-    if a.configure_ssd or a.full:
+    if a.configure_ssd or (a.full and a.backend == "ssd"):
         with Scratch(fs["mount_dir"], MIB, 2) as disk, buffer(MIB) as buf:
             disk.prime(buf)
         print("O_DIRECT SSD test passed!", flush=True)
@@ -157,6 +173,20 @@ def main():
             cases.append((1024, a.stress_batch, "stress"))
     aggregate, status, ok_replays = [], [], 0
     try:
+        if a.backend == "dram":
+            dram.prepare_profile(a, out)
+            fresh = not (a.ssd_profile or a.no_probe)
+            write_json(
+                out / "io_budget.json",
+                dict(
+                    backend="dram",
+                    probe_count=int(fresh),
+                    probe_write_B=dram.PROBE_WRITE if fresh else 0,
+                    probe_read_B=dram.PROBE_READ if fresh else 0,
+                    payload_ssd_write_B=0,
+                    payload_ssd_read_B=0,
+                ),
+            )
         for run in range(1, a.runs + 1):
             calibration = {}
             for seq, batch, label in cases:
@@ -167,6 +197,8 @@ def main():
                     extra += ["--check", "--compare-heads"]
                 if a.toy:
                     extra += ["--toy"]
+                if a.train_dram and label != "check":
+                    extra += ["--dram-profile", out / "ssd_profile.json"]
                 args = [
                     "--out",
                     one,
@@ -208,12 +240,16 @@ def main():
                     continue
                 trace = one / "trace_00" / "trace.json"
                 block = json.loads((one / "link.json").read_text())["block_B"]
-                args = ["--ssd-dir", fs["mount_dir"], "--trace", trace, "--out", two]
+                args = ["--backend", a.backend, "--trace", trace, "--out", two]
+                if a.backend == "dram":
+                    args += ["--ssd-profile", out / "ssd_profile.json"]
+                else:
+                    args += ["--ssd-dir", fs["mount_dir"]]
                 if a.requests:
                     args += ["--requests", a.requests]
-                elif a.toy:
+                elif a.toy and a.backend == "ssd":
                     args += ["--requests", 12]
-                if block in calibration:
+                if a.backend == "ssd" and block in calibration:
                     args += ["--reuse-bench", calibration[block]]
                 launch("exp2_ssd.py", args, out / (name + "_exp2.log"))
                 calibration[block] = two / "calibration.json"
