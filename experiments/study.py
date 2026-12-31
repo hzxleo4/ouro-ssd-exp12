@@ -32,13 +32,24 @@ def cli(argv=None):
         help="full-activation DRAM offload only, with a resident baseline and prefetch sweep",
     )
     p.add_argument("--seq", type=int)
-    p.add_argument("--batch", type=int, default=1)
+    p.add_argument("--batch", type=int, help="batch size, or one microbatch size with --pipeline")
+    group = p.add_argument_group("Exp 3 · microbatch pipeline")
+    group.add_argument(
+        "--pipeline", action="store_true", help="compare matched batch sizes and overlaps"
+    )
+    group.add_argument("--global-batch", type=int, help="examples per accumulation group (8)")
+    group.add_argument("--batches", help="microbatch sizes dividing global batch (1,2,4)")
+    group.add_argument("--windows", help="in-flight microbatch counts (1,2), always include 1")
+    group.add_argument(
+        "--lead", type=int, help="fixed layer prefetch depth for all asynchronous arms (2)"
+    )
+    group.add_argument("--max-host-gib", type=float, help="optional cap on transfer buffers per trial")
     p.add_argument("--loops", type=int, default=4)
     p.add_argument("--head", choices=("original", "merged"), default="original")
     p.add_argument("--attention", choices=("flash", "auto"), default="flash")
     p.add_argument("--seed", type=int, default=2026)
-    p.add_argument("--steps", type=int, default=3, help="timed F+B steps per policy")
-    p.add_argument("--warmup", type=int, default=1)
+    p.add_argument("--steps", type=int, help="timed steps per policy (3, or 1 in pipeline mode)")
+    p.add_argument("--warmup", type=int, help="warmup steps (1, or 0 in pipeline mode)")
     p.add_argument("--leads", help="comma-separated logical layers, always include demand reads")
     p.add_argument("--target-pct", type=float, default=5, help="allowed overhead vs full residency")
     p.add_argument("--model-dir", help="require existing weights at this location")
@@ -53,6 +64,18 @@ def cli(argv=None):
     p.add_argument("--toy", action="store_true", help="CPU smoke test, no automatic SSD probe")
     a = p.parse_args(argv)
     a.experiment = "exp3" if a.exp3 else "breakdown"
+    if a.pipeline:
+        from experiments.pipeline import configure
+
+        configure(a, p)
+    elif any(x is not None for x in (a.global_batch, a.batches, a.windows, a.lead, a.max_host_gib)):
+        p.error("Pipeline options require --exp3 --pipeline")
+    if a.batch is None:
+        a.batch = 1
+    if a.steps is None:
+        a.steps = 1 if a.pipeline else 3
+    if a.warmup is None:
+        a.warmup = 0 if a.pipeline else 1
     if a.out is None:
         a.out = f"ouro_results_{a.experiment}_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     if a.seq is None:
@@ -79,7 +102,7 @@ def cli(argv=None):
             raise ValueError
     except ValueError:
         p.error(f"Use comma-separated integers from 0 to {depth} for --leads")
-    a.leads = sorted(set([0, *leads]))
+    a.leads = [] if a.pipeline else sorted(set([0, *leads]))
     if not (a.no_probe or a.ssd_profile):
         try:
             a.ssd_dir = ssd_directory(a.ssd_dir)
@@ -119,7 +142,10 @@ def conduct(a, out, study):
     device = device_check(a, env)
     model = om.build(a.model_dir, a.toy, device)
     ids = torch.randint(
-        1, model.cfg["vocab_size"], (a.batch, a.seq), generator=torch.Generator().manual_seed(a.seed)
+        1,
+        model.cfg["vocab_size"],
+        (a.global_batch if a.pipeline else a.batch, a.seq),
+        generator=torch.Generator().manual_seed(a.seed),
     ).to(device)
     study.update(
         device=env["device"],
@@ -132,7 +158,12 @@ def conduct(a, out, study):
         out / "environment.json",
         dict(**env, model=study["model"], cfg={k: model.cfg[k] for k in om.KEYS}),
     )
-    runner = Runner(om.Trainer(model, device.type == "cuda"), ids, a)
+    trainer = om.Trainer(model, device.type == "cuda")
+    if a.pipeline:
+        from experiments.pipeline import execute
+
+        return execute(trainer, ids, a, out, study, calibration(a, out, study))
+    runner = Runner(trainer, ids, a)
     steps, events = [], []
 
     def checkpoint():
@@ -281,7 +312,7 @@ def main(argv=None):
         exp3=a.exp3,
         toy=a.toy,
         seq=a.seq,
-        batch=a.batch,
+        batch=a.global_batch if a.pipeline else a.batch,
         loops=a.loops,
         head=a.head,
         steps=a.steps,
@@ -296,7 +327,8 @@ def main(argv=None):
         study.update(status="failed", error=type(exc).__name__)
         raise
     finally:
-        compare(study, a.target_pct)
+        if not a.pipeline:
+            compare(study, a.target_pct)
         write_json(out / "study.json", study)
         write_json(out / "suite_status.json", {"status": study["status"]})
         try:
