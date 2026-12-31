@@ -9,7 +9,7 @@ from __future__ import annotations
 import ctypes
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 
 import torch
 
@@ -33,7 +33,8 @@ class Pool:
         self.required = self.arena + 3 * self.largest
 
     @contextmanager
-    def open(self):
+    def open(self, shared_worker=None):
+        """Use a private arena and stages, optionally sharing a single QD1 lane."""
         check_ram(self.required)
         with host_memory(self.arena) as data:
             self.address = ctypes.addressof(ctypes.c_ubyte.from_buffer(data))
@@ -46,11 +47,19 @@ class Pool:
                 self.h2d = torch.cuda.Stream(device=self.device)
             # No tensor/accelerator accesses outlive their storage or streams.
             try:
-                with ThreadPoolExecutor(max_workers=1, thread_name_prefix="dram-ssd") as worker:
+                lane = (
+                    nullcontext(shared_worker)
+                    if shared_worker is not None
+                    else ThreadPoolExecutor(max_workers=1, thread_name_prefix="dram-ssd")
+                )
+                with lane as worker:
                     self.worker = worker
                     worker.submit(lambda: None).result()
                     yield self
             finally:
+                # A borrowed lane outlives this arena, including on exceptional exits.
+                if shared_worker is not None:
+                    shared_worker.submit(lambda: None).result()
                 if self.gpu:
                     torch.cuda.synchronize(self.device)
                 self.stages.clear()
