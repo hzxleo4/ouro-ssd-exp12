@@ -1,4 +1,4 @@
-"""Activation breakdown, selective rematerialization and full DRAM offload."""
+"""Two independent runs: activation/recomputation analysis or full activation offload."""
 
 from __future__ import annotations
 
@@ -27,7 +27,9 @@ def cli(argv=None):
         "--breakdown", action="store_true", help="six matched policies, no SSD benchmark"
     )
     action.add_argument(
-        "--exp3", action="store_true", help="breakdown plus all activations to paced DRAM"
+        "--exp3",
+        action="store_true",
+        help="full-activation DRAM offload only, with a resident baseline and prefetch sweep",
     )
     p.add_argument("--seq", type=int)
     p.add_argument("--batch", type=int, default=1)
@@ -47,9 +49,12 @@ def cli(argv=None):
     serve = p.add_mutually_exclusive_group()
     serve.add_argument("--serve", type=int, nargs="?", const=8765, default=8765)
     serve.add_argument("--no-serve", action="store_true")
-    p.add_argument("--out", default="ouro_results_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f"))
+    p.add_argument("--out", help="new results directory, named after the experiment by default")
     p.add_argument("--toy", action="store_true", help="CPU smoke test, no automatic SSD probe")
     a = p.parse_args(argv)
+    a.experiment = "exp3" if a.exp3 else "breakdown"
+    if a.out is None:
+        a.out = f"ouro_results_{a.experiment}_" + datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     if a.seq is None:
         a.seq = 16 if a.toy else 1024
     if min(a.batch, a.loops, a.steps) < 1 or a.warmup < 0 or a.seq < 2 or not 0 <= a.serve <= 65535:
@@ -58,6 +63,9 @@ def cli(argv=None):
         p.error("invalid target percentage")
     if a.breakdown and (a.leads is not None or a.ssd_profile or a.ssd_dir):
         p.error("SSD configuration and prefetch depths are for --exp3 only")
+    if a.breakdown:
+        a.leads = []
+        return a
     if a.toy and not a.ssd_profile and not a.ssd_dir:
         a.no_probe = True
     depth = a.loops * (6 if a.toy else 24)
@@ -72,7 +80,7 @@ def cli(argv=None):
     except ValueError:
         p.error(f"Use comma-separated integers from 0 to {depth} for --leads")
     a.leads = sorted(set([0, *leads]))
-    if a.exp3 and not (a.no_probe or a.ssd_profile):
+    if not (a.no_probe or a.ssd_profile):
         try:
             a.ssd_dir = ssd_directory(a.ssd_dir)
         except (OSError, ValueError) as exc:
@@ -81,21 +89,19 @@ def cli(argv=None):
 
 
 def calibration(a, out, study):
-    profile = None
-    fresh = a.exp3 and not (a.no_probe or a.ssd_profile)
-    if a.exp3:
-        profile = dram.prepare_profile(a, out)
-        study["calibration"] = dict(
-            source="file" if a.ssd_profile else profile["source"],
-            block_B=profile["block_B"],
-            summary=[
-                {k: r.get(k) for k in ("profile", "op", "qd", "GiB_s", "p99_ms")}
-                for r in profile["summary"]
-                if r["qd"] == 1
-            ],
-        )
+    fresh = not (a.no_probe or a.ssd_profile)
+    profile = dram.prepare_profile(a, out)
+    study["calibration"] = dict(
+        source="file" if a.ssd_profile else profile["source"],
+        block_B=profile["block_B"],
+        summary=[
+            {k: r.get(k) for k in ("profile", "op", "qd", "GiB_s", "p99_ms")}
+            for r in profile["summary"]
+            if r["qd"] == 1
+        ],
+    )
     budget = dict(
-        backend="dram" if a.exp3 else "resident",
+        backend="dram",
         probe_count=int(fresh),
         probe_read_B=dram.PROBE_READ if fresh else 0,
         probe_write_B=dram.PROBE_WRITE if fresh else 0,
@@ -127,9 +133,7 @@ def conduct(a, out, study):
         dict(**env, model=study["model"], cfg={k: model.cfg[k] for k in om.KEYS}),
     )
     runner = Runner(om.Trainer(model, device.type == "cuda"), ids, a)
-    runner.prime()
-    profile = calibration(a, out, study)
-    detail, steps, events = [], [], []
+    steps, events = [], []
 
     def checkpoint():
         compare(study, a.target_pct)
@@ -139,7 +143,7 @@ def conduct(a, out, study):
         write_csv(out / "steps.csv", [cols | step for step in steps])
         write_csv(out / "transfers.csv", events)
         for name, items in (
-            ("recompute", list(study["policies"].values())),
+            ("baseline" if a.exp3 else "recompute", list(study["policies"].values())),
             ("prefetch", study["sweep"]),
         ):
             cols = sorted({k for row in items for k, v in row.items() if not isinstance(v, dict)})
@@ -176,12 +180,31 @@ def conduct(a, out, study):
         finally:
             checkpoint()
 
-    full = None
+    if a.breakdown:
+        run_breakdown(runner, out, study, run, checkpoint)
+    else:
+        run_exp3(runner, out, study, run, checkpoint)
+    checkpoint()
+    study["status"] = (
+        "partial"
+        if any(x["status"] != "ok" for x in [*study["policies"].values(), *study["sweep"]])
+        else "ok"
+    )
+    if a.exp3:
+        print("Measured prefetch decision:", study["decision"], flush=True)
+    else:
+        print("Activation breakdown complete.", flush=True)
+
+
+def run_breakdown(runner, out, study, run, checkpoint):
+    """Measure the six resident policies. No probe, transfer pool or depth sweep."""
+    runner.prime()
+    detail = []
     for policy in om.POLICIES:
         cleanup()
         row = study["policies"][policy] = dict(policy=policy, status="profiling")
         try:
-            catalog = discover(model, ids, a, policy)
+            catalog = discover(runner.trainer.model, runner.ids, runner.args, policy)
         except torch.cuda.OutOfMemoryError:
             row.update(status="profile_oom")
             checkpoint()
@@ -189,43 +212,57 @@ def conduct(a, out, study):
         row.update(catalog.summary())
         detail.extend(dict(policy=policy, **item) for item in catalog.details())
         write_csv(out / "activations.csv", detail)
-        if policy == "none":
-            full = catalog
         run(policy, row)
-    if not any(r.get("status") == "ok" for r in study["policies"].values()) and not a.exp3:
+    if not any(r.get("status") == "ok" for r in study["policies"].values()):
         raise RuntimeError("No resident trial fits. Lower --batch or --seq.")
-    if a.exp3:
-        if full is None:
-            raise RuntimeError("Full save discovery OOM. Reduce --batch or --seq.")
-        pool = Pool(full, profile, device)
-        study["transfer"] = dict(
-            arena_B=pool.arena,
-            host_B=pool.required,
-            groups=len(full.sizes),
-            raw_B=full.payload,
-            largest_B=pool.largest,
-            target_ms=sum(sum(x.values()) for x in pool.costs.values()),
-        )
+
+
+def run_exp3(runner, out, study, run, checkpoint):
+    """Get only the layout needed to move tensors, then time full saves throughout."""
+    a = runner.args
+    profile = calibration(a, out, study)
+    full = discover(runner.trainer.model, runner.ids, a, "none")
+    pool = Pool(full, profile, runner.ids.device)
+    study["transfer"] = dict(
+        arena_B=pool.arena,
+        host_B=pool.required,
+        groups=len(full.sizes),
+        raw_B=full.payload,
+        largest_B=pool.largest,
+        target_ms=sum(sum(x.values()) for x in pool.costs.values()),
+    )
+    print(
+        f"Exp 3: {pool.arena / GIB:.3f} GiB each direction, {pool.required / GIB:.3f} GiB host buffers, "
+        "0 SSD payload writes",
+        flush=True,
+    )
+    row = study["policies"]["none"] = dict(policy="none", status="running", saved_B=full.payload)
+    try:
+        runner.prime("none")
+        study["reference_policy"] = "none"
+    except torch.cuda.OutOfMemoryError:
+        # Only the untimed reference may need a low-memory path. The actual
+        # resident baseline stays missing, never replaced with a proxy time.
+        row["status"] = "oom"
+    if row["status"] == "oom":
+        runner.trainer.clear()
+        cleanup()
         print(
-            f"Exp 3: {pool.arena / GIB:.3f} GiB each direction, {pool.required / GIB:.3f} GiB host buffers, "
-            "0 SSD payload writes",
+            "Resident reference OOM. Using one untimed layer-checkpoint reference for validation only.",
             flush=True,
         )
+        runner.prime("layer")
+        study["reference_policy"] = "layer"
         checkpoint()
-        with pool.open():
-            for lead in [-1, *a.leads]:
-                row = dict(lead=lead, status="running")
-                study["sweep"].append(row)
-                run("none", row, pool, lead)
-    checkpoint()
-    if a.exp3 and not study["decision"]["tested"]:
+    else:
+        run("none", row)
+    with pool.open():
+        for lead in [-1, *a.leads]:
+            trial = dict(lead=lead, status="running")
+            study["sweep"].append(trial)
+            run("none", trial, pool, lead)
+    if not study["decision"]["tested"]:
         raise RuntimeError("No asynchronous trial fits. Lower --batch or --seq.")
-    study["status"] = (
-        "partial"
-        if any(x["status"] != "ok" for x in [*study["policies"].values(), *study["sweep"]])
-        else "ok"
-    )
-    print("Measured prefetch decision:", study["decision"] if a.exp3 else "breakdown only", flush=True)
 
 
 def main(argv=None):
@@ -239,6 +276,7 @@ def main(argv=None):
     write_json(out / "suite.json", dict(args=vars(a), source_sha256=sources()))
     study = dict(
         schema=1,
+        experiment=a.experiment,
         status="running",
         exp3=a.exp3,
         toy=a.toy,
