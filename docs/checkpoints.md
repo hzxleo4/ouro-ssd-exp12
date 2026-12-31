@@ -1,6 +1,6 @@
-# Ouro-1.4B 单卡训练的激活生命周期与 SSD 回放
+# Exp 1 和 Exp 2 · checkpoint 的生命周期与回放
 
-**[B200 完整运行指南](B200_GUIDE.md)** · 从克隆仓库、确认本地 SSD 和检查直接读写，到三次完整复测及 SSH 远程查看报告。
+**[B200 完整运行指南](../B200_GUIDE.md)** · 从克隆仓库、确认本地 SSD 和检查直接读写，到三次完整复测及 SSH 远程查看报告。
 
 在 Linux 服务器上运行。默认先短测一次本地 SSD，再用主存模拟 SSD。Exp 1 实际训练并采集时间线，Exp 2 在 DRAM 中搬运同尺寸数据，估计等待时间及显存收益。加 `--train-dram` 可额外测量训练时真实 checkpoint 的主存传输。
 
@@ -220,7 +220,7 @@ python exp2_ssd.py --bench-only --out probe
 ## 无 GPU 自检
 
 ```bash
-python -m unittest -v test_exp12
+python -m unittest -v tests.test_exp12
 python run_b200.py --toy --train-dram --no-probe
 ```
 
