@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ouro · Batch 与激活卸载流水</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f4f7fa;
+        color: #192f43;
+        font:
+          15px/1.65 system-ui,
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main {
+        max-width: 1230px;
+        margin: auto;
+        padding: 34px 26px 60px;
+      }
+      header {
+        margin-bottom: 22px;
+      }
+      .kicker {
+        color: #116e63;
+        font-weight: 750;
+        font-size: 13px;
+        letter-spacing: 1.5px;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(26px, 4.4vw, 38px);
+        line-height: 1.35;
+        margin: 7px 0;
+      }
+      h2 {
+        font-size: 21px;
+        line-height: 1.4;
+        margin-bottom: 6px;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      header p,
+      small,
+      .note {
+        color: #546a7d;
+      }
+      .note,
+      small {
+        font-size: 13px;
+      }
+      .note {
+        margin: 8px 0;
+      }
+      section,
+      .card {
+        padding: 22px 24px;
+        background: white;
+        border: 1px solid #dbe4eb;
+        border-radius: 12px;
+        margin-top: 17px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+      .card {
+        padding: 16px 20px;
+        margin-top: 0;
+      }
+      .num {
+        font-size: 27px;
+        font-weight: 750;
+        line-height: 1.35;
+        margin: 5px 0;
+      }
+      .warn {
+        color: #904017;
+        background: #fff2e2;
+        border-left: 4px solid #d8823a;
+        margin-top: 14px;
+        padding: 8px 14px;
+      }
+      .good {
+        color: #04735d;
+      }
+      .bad {
+        color: #a04622;
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      th,
+      td {
+        padding: 9px 11px;
+        border-bottom: 1px solid #e0e7ed;
+        text-align: right;
+      }
+      th {
+        background: #f2f6f9;
+        color: #405970;
+        font-weight: 650;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+      td:nth-child(2),
+      th:nth-child(2) {
+        text-align: left;
+      }
+      tbody tr:hover {
+        background: #f0f8fa;
+      }
+      tr.best {
+        background: #edf8f3;
+      }
+      .toolbar,
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .legend {
+        justify-content: flex-start;
+        font-size: 13px;
+        margin: 10px 0;
+        color: #435d74;
+        gap: 8px 20px;
+      }
+      i {
+        width: 11px;
+        height: 11px;
+        display: inline-block;
+        border-radius: 3px;
+        margin-right: 6px;
+        vertical-align: 0;
+      }
+      select {
+        background: white;
+        border: 1px solid #b7c7d4;
+        border-radius: 7px;
+        color: inherit;
+        font: inherit;
+        padding: 5px 10px;
+      }
+      #bars {
+        min-width: 530px;
+        display: grid;
+        gap: 12px;
+        margin: 15px 0;
+      }
+      .bars {
+        display: grid;
+        grid-template-columns: 92px 90px 1fr 110px;
+        align-items: center;
+        gap: 5px 9px;
+        font-size: 13px;
+      }
+      .batch {
+        grid-column: 1;
+        font-size: 15px;
+        font-weight: 700;
+      }
+      .track {
+        background: #f3f6fa;
+        border-radius: 3px;
+      }
+      .bar {
+        height: 14px;
+        border-radius: 3px;
+      }
+      #timeline svg {
+        display: block;
+        width: 100%;
+        min-width: 735px;
+      }
+      svg text {
+        font:
+          13px system-ui,
+          sans-serif;
+        fill: #344e65;
+      }
+      .mono {
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+      }
+      #diagnosis {
+        background: #eef5f9;
+        padding: 12px 16px;
+        border-radius: 7px;
+        margin: 10px 0;
+      }
+      details summary {
+        font-weight: 700;
+        cursor: pointer;
+      }
+      details p {
+        margin-top: 10px;
+      }
+      footer {
+        padding: 18px 4px;
+        color: #567;
+        font-size: 13px;
+      }
+      @media (max-width: 740px) {
+        main {
+          padding: 20px 12px;
+        }
+        .cards {
+          grid-template-columns: 1fr;
+          gap: 8px;
+        }
+        .card,
+        section {
+          padding: 15px;
+        }
+        .num {
+          font-size: 23px;
+        }
+      }
+      @media print {
+        body {
+          background: white;
+        }
+        main {
+          max-width: none;
+          padding: 0;
+        }
+        section {
+          break-inside: avoid;
+        }
+        .scroll {
+          overflow: visible;
+        }
+        table {
+          font-size: 10px;
+        }
+        th,
+        td {
+          padding: 5px;
+        }
+        .bar,
+        i {
+          print-color-adjust: exact;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="kicker">OURO &nbsp; / &nbsp; EXP 3 &nbsp; &nbsp; · &nbsp; &nbsp; FULL ACTIVATION OFFLOAD</div>
+        <h1>增大 Batch 与跨批流水能省多少时间？</h1>
+        <p id="meta"></p>
+        <div id="notice"></div>
+      </header>
+      <div id="cards" class="cards"></div>
+      <section>
+        <div class="toolbar">
+          <h2>固定样本数，比较不同切法</h2>
+          <label
+            >图中显示
+            <select id="metric">
+              <option value="tokens_s">吞吐量 · tokens/s</option>
+              <option value="ms_per_sample">单样本耗时 · ms</option>
+              <option value="wall_ms">整组耗时 · ms</option>
+            </select></label
+          >
+        </div>
+        <p class="note">
+          B 为每次前向的样本数，W 为同时保留的微批次数。先固定 W 比较 B，再固定 B 比较异步 W1 与流水 W2
+          及以上。常驻数值列在下表，图中只对比全量卸载。
+        </p>
+        <div class="scroll"><div id="bars"></div></div>
+        <div class="scroll">
+          <table id="perf">
+            <thead>
+              <tr>
+                <th>B × 微批数</th>
+                <th>策略</th>
+                <th>整组 ms</th>
+                <th>ms / 样本</th>
+                <th>tokens / s</th>
+                <th>增大 B 收益</th>
+                <th>流水收益</th>
+                <th>耗时 / 常驻</th>
+                <th>峰值显存</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p id="methods" class="note"></p>
+      </section>
+      <section>
+        <div class="toolbar">
+          <h2>一个累积组内的执行顺序</h2>
+          <label
+            >查看
+            <select id="choice"></select
+          ></label>
+        </div>
+        <div id="diagnosis"></div>
+        <div id="legend" class="legend"></div>
+        <div id="timeline" class="scroll"></div>
+        <p class="note" id="timelineNote"></p>
+      </section>
+      <section>
+        <h2>时间花在了哪里？</h2>
+        <p id="calibration" class="note"></p>
+        <div class="scroll">
+          <table id="cost">
+            <thead>
+              <tr>
+                <th>B</th>
+                <th>策略</th>
+                <th>单向数据量</th>
+                <th>主存缓冲</th>
+                <th>I/O 下限 ms</th>
+                <th>服务 ms</th>
+                <th>等写 ms</th>
+                <th>等读 ms</th>
+                <th>隐藏率</th>
+                <th>下限 / 常驻</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="note">
+          下限按每组写入字节数 ÷ 写带宽 + 读回字节数 ÷
+          读带宽计算。超过常驻耗时，说明这条共享通道仅服务数据就已超时。服务时间与主线程等待有重合，不能相加。
+        </p>
+      </section>
+      <section>
+        <details open>
+          <summary>计时、正确性与读写范围</summary>
+          <p id="validation"></p>
+          <p>
+            同一组输入按原顺序切分，各微批等长且等大。每个 loss
+            除以微批数，按先入先出顺序累积梯度。各组固定权重，计时覆盖全部前向和反向、流水填充和排空、传输收尾及末尾设备同步。初始化、分配主存、更新参数和校验不计时。
+          </p>
+          <p>
+            异步与流水采用相同层预取距离。每个在途微批有自己的卸载区和暂存缓冲，共用一个串行读写队列。所有计时项都关闭重算。若常驻显存不足，逐层重算只用于计时外校验，缺少基线的比值留空。
+          </p>
+          <p>
+            隐藏率 = (同步耗时 − 当前耗时) ÷ (同步耗时 −
+            常驻耗时)。该值包含调度与同步方式的改变，负值表示更慢。等写包含等待暂存区复用的时间，等读表示反向取数时等待结果的时间。
+          </p>
+          <p id="budget"></p>
+        </details>
+      </section>
+      <footer>
+        汇总见 batch_summary.csv，逐组时间见 steps.csv，微批调度见 schedule.csv，逐层读写见
+        transfers.csv。报告可离线打开。
+      </footer>
+    </main>
+    <script type="application/json" id="data">
+      <!--OURO_DATA-->
+    </script>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id);
+      const s = JSON.parse($("data").textContent).study,
+        rows = s.rows || [],
+        ok = rows.filter((r) => r.status === "ok"),
+        off = ok.filter((r) => r.mode !== "resident");
+      const num = (x, n = 1) =>
+        Number.isFinite(x)
+          ? x.toLocaleString("en-US", { minimumFractionDigits: n, maximumFractionDigits: n })
+          : "—";
+      const pct = (x) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + num(x) + "%" : "—");
+      const ratio = (x) => (Number.isFinite(x) ? num(x, 2) + "×" : "—");
+      const size = (x) =>
+        !Number.isFinite(x) ? "—" : x >= 2 ** 30 ? num(x / 2 ** 30, 2) + " GiB" : num(x / 2 ** 20, 2) + " MiB";
+      function el(tag, parent, text, cls) {
+        const node = document.createElement(tag);
+        if (text != null) node.textContent = text;
+        if (cls) node.className = cls;
+        parent.appendChild(node);
+        return node;
+      }
+      function label(r) {
+        return (
+          { resident: "常驻", sync: "同步", async: "异步 W1", pipeline: "流水 W" + r.window }[r.mode] || r.mode
+        );
+      }
+      function color(r) {
+        return r.mode === "sync"
+          ? "#93a6ba"
+          : r.mode === "async"
+            ? "#3674b2"
+            : r.window === 2
+              ? "#087968"
+              : "#8056a2";
+      }
+      const direction = (x) => (Number.isFinite(x) ? (x > 0 ? "good" : x < 0 ? "bad" : "") : "");
+      const fastest = (arr) => arr.reduce((res, x) => (!res || x.wall_ms < res.wall_ms ? x : res), null);
+      const best = fastest(off),
+        bestAsync = fastest(off.filter((x) => x.mode === "async"));
+      const pipeline = fastest(off.filter((x) => x.mode === "pipeline" && Number.isFinite(x.pipeline_gain_pct)));
+      const tag = (r) => "B" + r.batch + " · " + label(r);
+      $("meta").textContent = [
+        s.model,
+        s.device,
+        s.dtype,
+        "每组 " + s.batch + " 条",
+        "序列 " + s.seq,
+        "Loop " + s.loops,
+        "预取 " + (s.lead ?? "—") + " 层",
+        "预热 " + s.warmup + " 组",
+        "计时 " + s.steps + " 组",
+      ]
+        .filter(Boolean)
+        .join("   /   ");
+      const notice = (t) => el("div", $("notice"), t, "warn");
+      if (s.toy) notice("CPU 小模型功能验证。此页时间不代表 B200 性能。");
+      if (s.status !== "ok") notice("实验未全部完成 · " + s.status + "。仅统计成功项目，缺失项不参与比较。");
+      if (s.steps === 1) notice("每项仅测 1 组，适合初筛。正式比较建议预热 1 组后至少计时 3 组。");
+      function card(title, value, detail, cls = "") {
+        const node = el("div", $("cards"), null, "card");
+        el("h3", node, title);
+        el("div", node, value, "num " + cls);
+        el("small", node, detail);
+      }
+      card(
+        "最快的全量卸载配置",
+        best ? tag(best) : "—",
+        best ? num(best.tokens_s) + " tokens/s · " + num(best.ms_per_sample) + " ms / 样本" : "无可用数据",
+      );
+      card(
+        "最快流水相对同 B 异步",
+        pipeline ? pct(pipeline.pipeline_gain_pct) : "—",
+        pipeline ? tag(pipeline) + " 对比 B" + pipeline.batch + " · 异步 W1" : "缺少可配对的流水结果",
+        direction(pipeline?.pipeline_gain_pct),
+      );
+      card(
+        "最快卸载的 I/O 下限",
+        best ? ratio(best.io_floor_x) : "—",
+        best?.io_floor_x ? "相对于同 B 常驻 · " + num(best.target_ms) + " ms / 组" : "缺少同尺寸常驻基线",
+      );
+      function bars() {
+        const key = $("metric").value,
+          top = Math.max(1, ...off.map((r) => r[key]));
+        $("bars").replaceChildren();
+        for (const b of s.batches || []) {
+          const runs = off.filter((r) => r.batch === b);
+          if (!runs.length) continue;
+          const grid = el("div", $("bars"), null, "bars");
+          el("div", grid, "B = " + b, "batch").style.gridRow = "1 / span " + runs.length;
+          for (const r of runs) {
+            el("div", grid, label(r));
+            const bar = el("div", el("div", grid, null, "track"), null, "bar");
+            bar.style.backgroundColor = color(r);
+            bar.style.width = (100 * r[key]) / top + "%";
+            el("b", grid, num(r[key]));
+          }
+        }
+        if (!off.length) $("bars").textContent = "没有成功的卸载记录。";
+      }
+      $("metric").onchange = bars;
+      bars();
+      for (const r of rows) {
+        const tr = el("tr", $("perf").tBodies[0], null, r === best ? "best" : "");
+        el("td", tr, r.batch + " × " + r.micros);
+        el("td", tr, label(r));
+        if (r.status !== "ok") {
+          el(
+            "td",
+            tr,
+            { oom: "显存不足", host_limit: "主存缓冲受限", failed: "测量失败" }[r.status] || r.status,
+          ).colSpan = 7;
+          continue;
+        }
+        for (const text of [num(r.wall_ms), num(r.ms_per_sample, 2), num(r.tokens_s)]) el("td", tr, text);
+        el("td", tr, r.batch === s.batches[0] ? "基准" : pct(r.batch_gain_pct), direction(r.batch_gain_pct));
+        el("td", tr, pct(r.pipeline_gain_pct), direction(r.pipeline_gain_pct));
+        el("td", tr, r.overhead_pct == null ? "—" : ratio(1 + r.overhead_pct / 100));
+        el("td", tr, size(r.peak_B));
+        if (r.mode === "resident") continue;
+        const cost = el("tr", $("cost").tBodies[0]);
+        for (const v of [
+          r.batch,
+          label(r),
+          size(r.write_B),
+          size(r.host_B),
+          num(r.target_ms),
+          num(r.service_ms),
+          num(r.write_wait_ms),
+          num(r.read_wait_ms),
+          pct(r.hidden_pct),
+          ratio(r.io_floor_x),
+        ])
+          el("td", cost, v);
+      }
+      $("methods").textContent =
+        "时间取中位数，峰值显存取最大值。增大 B 收益是相对于同策略 B" +
+        (s.batches?.[0] ?? "—") +
+        " 的吞吐变化。流水收益是相对于相同 B、相同预取层数的异步 W1 的吞吐变化。正值表示更快。";
+      const colors = { F: "#3275b5", B: "#087b69", write: "#d88c30", read: "#8058aa" };
+      for (const [key, name] of Object.entries({ F: "前向 F", B: "反向 B", write: "写入", read: "读回" })) {
+        const item = el("span", $("legend"));
+        el("i", item).style.backgroundColor = colors[key];
+        item.append(name);
+      }
+      const options = ok.filter((r) => r.timeline);
+      for (const [i, r] of options.entries()) {
+        const o = el("option", $("choice"), tag(r));
+        o.value = i;
+        o.selected = r === (pipeline || bestAsync || best);
+      }
+      function draw() {
+        const r = options[+$("choice").value];
+        if (!r) {
+          $("diagnosis").textContent = "暂无可用时间线。";
+          return;
+        }
+        const t = r.timeline,
+          wall = t.wall_ms,
+          n = r.micros;
+        let msg = tag(r) + " 每组 " + num(r.wall_ms) + " ms。";
+        if (Number.isFinite(r.pipeline_gain_pct))
+          msg += "与同 B 异步 W1 相比，吞吐变化 " + pct(r.pipeline_gain_pct) + "。";
+        if (r.target_ms) {
+          msg +=
+            "按当前带宽，一写一读至少需要 " +
+            num(r.target_ms) +
+            " ms，占整组耗时的 " +
+            num((100 * r.target_ms) / r.wall_ms) +
+            "%。";
+          if (r.io_floor_x > 1) msg += "即使完全重叠计算，单通道服务时间仍为常驻的 " + ratio(r.io_floor_x) + "。";
+        }
+        $("diagnosis").textContent = msg;
+        const W = 1050,
+          left = 96,
+          width = W - left - 44,
+          h = (n + 1) * 38 + 56;
+        $("timeline").replaceChildren();
+        function svg(parent, name, attrs, text) {
+          const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+          for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+          if (text != null) node.textContent = text;
+          parent.appendChild(node);
+          return node;
+        }
+        const plot = svg($("timeline"), "svg", {
+          viewBox: "0 0 " + W + " " + h,
+          role: "img",
+          "aria-label": "各微批前向和反向区间及共享 SSD 服务时间线",
+        });
+        const y = (i) => 12 + 38 * i,
+          x = (ms) => left + (ms * width) / wall;
+        for (let i = 0; i <= n; i++) {
+          svg(plot, "rect", { x: left, y: y(i), width, height: 27, rx: 3, fill: "#eff3f7" });
+          svg(plot, "text", { x: 2, y: y(i) + 18 }, i < n ? "微批 " + (i + 1) : "共享 SSD");
+        }
+        for (let i = 0; i <= 5; i++) {
+          const timestamp = (wall * i) / 5;
+          svg(plot, "line", {
+            x1: x(timestamp),
+            x2: x(timestamp),
+            y1: 6,
+            y2: h - 39,
+            stroke: "#ccd7e0",
+            "stroke-dasharray": "3 4",
+          });
+          svg(
+            plot,
+            "text",
+            { x: x(timestamp), y: h - 15, "text-anchor": "middle" },
+            num(timestamp, wall < 100 ? 1 : 0) + (i === 5 ? " ms" : ""),
+          );
+        }
+        function block(item, io) {
+          const [i, phase, start, end] = item,
+            py = y(io ? n : i),
+            px = x(start),
+            w = x(end) - px;
+          const rect = svg(plot, "rect", {
+            x: px,
+            y: py + (io && phase === "read" ? 13 : 0),
+            width: Math.max(0.03, w),
+            height: io ? 13 : 27,
+            fill: colors[phase],
+            rx: io ? 0 : 3,
+          });
+          svg(
+            rect,
+            "title",
+            {},
+            "微批 " + (i + 1) + " · " + phase + " · " + num(start, 2) + " 至 " + num(end, 2) + " ms",
+          );
+          if (!io && w >= 20)
+            svg(
+              plot,
+              "text",
+              { x: px + w / 2, y: py + 18, "text-anchor": "middle", style: "fill:white;font-weight:700" },
+              phase,
+            );
+        }
+        for (const item of t.spans) block(item, false);
+        for (const item of t.ops) block(item, true);
+        $("timelineNote").textContent =
+          "选取接近中位数的第 " +
+          t.step +
+          " 组，整组 " +
+          num(wall) +
+          " ms。F / B 是主线程调用区间，包含等待，不能直接推断 GPU kernel 重叠率。底行上下分别标记同一队列的写入和读回，只画模拟服务时间。悬停可看所属微批。";
+      }
+      $("choice").onchange = draw;
+      draw();
+      const c = s.calibration || {},
+        budget = s.budget || {};
+      const bw = (kind) => num(c.summary?.find((q) => q.profile === kind)?.GiB_s, 2);
+      $("calibration").textContent = { file: "复用测速文件", reference: "B200 参考值" }[c.source] || "本次短测";
+      $("calibration").textContent +=
+        " · QD1 读 " +
+        bw("read") +
+        " GiB/s，写 " +
+        bw("write") +
+        " GiB/s。使用带宽均值限速，混合吞吐与 P99 不作为额外带宽或固定延迟。";
+      $("validation").textContent = off.length
+        ? "已完成 " +
+          off.length +
+          " 组卸载配置。最大 loss 绝对误差 " +
+          Math.max(...off.map((r) => r.loss_abs)).toExponential(2) +
+          "，抽样梯度最大相对 L2 误差 " +
+          Math.max(...off.map((r) => r.grad_rel)).toExponential(2) +
+          "。"
+        : "暂无可校验的卸载配置。";
+      $("budget").textContent =
+        "物理盘短测 " +
+        (budget.probe_count ?? 0) +
+        " 次，写 " +
+        size(budget.probe_write_B) +
+        "、读 " +
+        size(budget.probe_read_B) +
+        "。激活只进入限速 DRAM，写入 SSD " +
+        size(budget.payload_ssd_write_B) +
+        "。";
+    </script>
+  </body>
+</html>
