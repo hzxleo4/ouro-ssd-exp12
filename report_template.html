@@ -74,7 +74,7 @@ const num=x=>typeof x==="number"&&Number.isFinite(x), dur=x=>num(x)?fmt(x,x>0&&x
 const fmt=(x,n=2)=>num(x)?x.toLocaleString("en-US",{maximumFractionDigits:n,minimumFractionDigits:n}):"—";
 const unit=(v,u,n=2)=>num(v)?fmt(v,n)+" "+u:"—";
 const med=xs=>{let a=xs.filter(num).sort((a,b)=>a-b),n=a.length;return n?(a[(n-1)>>1]+a[n>>1])/2:null};
-const size=n=>!num(n)?"—":n>=2**30?unit(n/2**30,"GiB"):n>=2**20?unit(n/2**20,"MiB",n%2**20?2:0):unit(n/1024,"KiB",1);
+const size=n=>!num(n)?"—":n===0?"0 B":n>=2**30?unit(n/2**30,"GiB"):n>=2**20?unit(n/2**20,"MiB",n%2**20?2:0):unit(n/1024,"KiB",1);
 const bytes=m=>num(m)?size(m*2**20):"—",seq=n=>n%1024===0?n/1024+"K":String(n);
 const note=(s,w=false)=>`<div class="note ${w?"warn":""}">${s}</div>`;
 const opts=(items,sel)=>items.map(([v,label])=>`<option value="${e(v)}" ${String(v)===String(sel)?"selected":""}>${e(label)}</option>`).join("");
@@ -82,7 +82,7 @@ const sw=(color,s)=>`<span><i class="swatch" style="background:${color}"></i>${e
 const legend=items=>`<div class="legend">${items.map(i=>sw(...i)).join("")}</div>`;
 const tags={main:"主实验",check:"数值校验",long:"长序列对照",stress:"压力测试",toy:"CPU 自检",single:"单项实验"};
 const pol={first:"首轮",last:"末轮",longest:"最长复用间隔",uniform:"各轮均匀"}, colors={first:T,uniform:B,longest:P,last:O};
-const modeName={live:"真实 SSD 请求",mean:"平均延迟模拟",p99:"P99 压力情景"};
+const modeName={dram:"DRAM 限速回放",live:"真实 SSD 请求",mean:"平均延迟模拟",p99:"P99 压力情景"};
 const lab=c=>c.seq?`${tags[c.kind]||"实验"} · ${seq(c.seq)} × Batch ${c.batch}`:c.name;
 const stat=(s,v,foot)=>`<div class="stat"><span>${s}</span><b>${v}</b><small>${foot}</small></div>`;
 const table=(heads,rows,id="")=>`<div class="table"><table id="${id}"><thead><tr>${heads.map(h=>"<th>"+h+"</th>").join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`;
@@ -117,13 +117,17 @@ let group=groups.findIndex(a=>a.some(c=>c.kind==="main"&&c.summary.length));
 if(group<0)group=Math.max(0,groups.findIndex(a=>a.some(c=>c.summary.length)));
 let active,layer,scenario,mode,curve;
 const ok=c=>c.status==="ok";
-const chosen=c=>c.summary.find(s=>s.mode==="live"&&s.policy==="first"&&s.lead>0);
+const chosen=c=>c.summary.find(s=>["dram","live"].includes(s.mode)&&s.policy==="first"&&s.lead>0);
 function overview(c){
  const rows=groups.map((arr,i)=>{
  const good=arr.filter(ok),r=good.map(chosen).filter(Boolean),oom=arr.filter(x=>x.status==="oom").length;
  const count=good.length+"/"+arr.length+(oom?" · "+oom+" OOM":"");
  return tr([`<button data-case="${i}">${e(lab(arr[0]))}</button>`,count,dur(med(good.map(x=>x.ms))),fmt(med(good.map(x=>x.tps)),0),size(med(good.map(x=>x.peak))),dur(med(r.map(x=>x.stall_sum_ms))),bytes(med(r.map(x=>x.estimated_reduction_MiB)))],i===group?'class="selected"':"")});
  let intro=c.toy?note("<strong>CPU 小模型自检</strong>　仅验证采集与回放流程。无 GPU 显存数据，主存拷贝延迟设为 0，结果不代表 B200。",true):"";
+ if(c.backend==="dram"){
+ const source=c.profileSource==="reference"?"B200 参考值":c.profileSource==="probe"?"短测参数":"已有校准";
+ intro+=note(`<b>DRAM 模拟 SSD</b>　${source} · 本次实验校准写入 ${size(c.budget?.probe_write_B)} · 回放写入 SSD 为 0 B。单独加载子目录时仅统计该子任务。`);
+ }
  if(db.state==="failed"||db.state==="partial_oom")intro+=note("本次运行未全部完成，保留已写出的数据。未完成的配置不计入成功组中位数。",true);
  if(!ok(c))intro+=note(`当前配置 · ${c.status==="oom"?"显存不足（OOM）":e(c.status)}　阶段 ${e(c.phase||"未记录")}。以下只展示已有数据。`,true);
  if(c.ioStatus&&c.ioStatus!=="ok")intro+=note("SSD 实验未完成，回放数据可能不完整。",true);
@@ -132,11 +136,20 @@ function overview(c){
  const r=chosen(c);
  const stats=c.ms?`<div class="stats">${stat("整步耗时",unit(c.ms,"ms"),"无采集基线 · 中位数")}${stat("训练吞吐",fmt(c.tps,0),"tokens / s")}${stat("显存峰值",size(c.peak),c.gpu?"可见容量 "+size(c.gpu):"基线 · 已分配")}${stat("预计新增等待",r?dur(r.stall_sum_ms)+" ms":"—",r?"首轮预取 · 提前 "+r.lead+" 层":"未执行首轮预取")}</div>`:"";
  let compare="";
- if(r){const d=c.summary.find(s=>s.mode==="live"&&s.policy==="first"&&!s.lead&&s.run===r.run);
+ if(r){const d=c.summary.find(s=>["dram","live"].includes(s.mode)&&s.policy==="first"&&!s.lead&&s.run===r.run);
  compare=note(`首轮每方向搬运 <b>${bytes(r.each_way_MiB)}</b>。${d?"按需读取预计等待 "+dur(d.stall_sum_ms)+" ms，":""}提前 ${r.lead} 层预取预计等待 <b>${dur(r.stall_sum_ms)} ms</b>，${r.missed} / ${r.selected} 份未按时就绪。${num(r.estimated_reduction_MiB)?"全步显存峰值预计降低 <b>"+bytes(r.estimated_reduction_MiB)+"</b>。":""}`)}
- return intro+stats+compare+(c.ms||groups.length>1?`<section><div class="index">OVERVIEW</div><h2>各配置的训练表现</h2><p>按成功运行取中位数。最后两列基于首轮提前预取的真实磁盘请求，GPU 等待和显存变化为估算。</p>${table(["配置","训练完成","步时 ms","tokens/s","显存峰值","预计等待 ms","预计峰值降幅"],rows)}${c.hooks?`<div class="note">采集校验　Loss 绝对差 ${e(c.hooks.abs_loss_error)}　·　抽样梯度相对 L2 误差 ${e(c.hooks.grad_rel_l2)}</div>`:""}</section>`:"")
+ return intro+stats+compare+(c.ms||groups.length>1?`<section><div class="index">OVERVIEW</div><h2>各配置的训练表现</h2><p>按成功运行取中位数。最后两列为首轮预取的回放估算。数据来源见当前配置的回放面板。</p>${table(["配置","训练完成","步时 ms","tokens/s","显存峰值","预计等待 ms","预计峰值降幅"],rows)}${c.hooks?`<div class="note">采集校验　Loss 绝对差 ${e(c.hooks.abs_loss_error)}　·　抽样梯度相对 L2 误差 ${e(c.hooks.grad_rel_l2)}</div>`:""}</section>`:"")
 }
 
+function paired(c){
+ const v=c.training;if(!v?.baseline||!v?.transfer)return "";
+ const label=c.toy?"CPU 流程校验":"首轮 checkpoint · 真实 GPU 与主存传输";
+ const row=(name,x)=>tr([name,dur(x.ms),size(x.peak_B),fmt(x.loss,6)]);
+ return `<section><div class="index">TRAINING　 /　DRAM</div><h2>${label}</h2>
+ <p>同一权重和输入各测一次前向与反向，不含参数更新。首轮 ${fmt(v.blocks,0)} 份，单向 ${size(v.each_way_B)}，提前两层预取。SSD 时延由主存限速模拟。</p>
+ ${table(["对照","前向与反向 ms","分配峰值","Loss"],[row("仅重算",v.baseline),row("重算 + DRAM 限速",v.transfer)])}
+ ${note(`<b>${v.verified?"数值校验通过":"数值校验未通过"}</b>　抽样梯度相对误差 ${e(v.grad_rel_l2)} · 耗时变化 ${fmt(v.fb_change_pct)}% · 峰值降幅 ${num(v.peak_saved_B)?unit(v.peak_saved_B/2**30,"GiB"):"—"} · 主存复制超过目标时延 ${fmt(v.copy_overruns,0)} 次。单次配对仅供诊断。`,!v.verified)}</section>`
+}
 function memory(c){
  const data=c.timeline,rows=data.filter(r=>num(r.interval_peak_B)),stop=data.at(-1)?.hi_ms;
  if(!rows.length||!stop)return "";
@@ -210,10 +223,12 @@ function disk(c){
  const types=["read","write","mixed"],rows=[];
  for(let q of [...new Set(all.map(x=>x.qd))].sort((a,b)=>a-b))for(let profile of types){
  const vs=all.filter(x=>x.qd===q&&x.profile===profile);if(vs.length)rows.push({qd:q,profile,GiB_s:med(vs.map(t=>t.GiB_s)),p99_ms:med(vs.map(t=>t.p99_ms))})}
- const link=c.link;
- return `<section id="disk"><div class="index">EXP 2　 /　DIRECT I/O</div><div class="row"><h2>本地磁盘的读写表现</h2><span class="tag">${size(c.block)} / 请求　·　${c.reused?"复用同块大小的校准":"O_DIRECT"}</span></div><p>混合负载为读写各半，显示合计带宽。多次校准按各次结果取中位数。回放使用 QD 1。</p><div class="split">${bars(rows,"GiB_s","吞吐　·　GiB/s")}${bars(rows,"p99_ms","P99 延迟　·　ms")}</div>
+ const link=c.link, sim=c.backend==="dram",ref=c.profileSource==="reference";
+ const cal=sim?(ref?"B200 参考值 · 以 256 MiB 为基准":c.profileSource==="legacy"?"历史校准":"短测校准"):"本地磁盘的读写表现";
+ const model=sim&&c.costs?note(`回放块大小 ${size(c.block)} · 目标读取 ${dur(c.costs.read)} ms · 目标写入 ${dur(c.costs.write)} ms。按数据量线性换算，混合带宽仅作对照。`):"";
+ return `<section id="disk"><div class="index">EXP 2　 /　SSD PROFILE</div><div class="row"><h2>${cal}</h2><span class="tag">${size(c.profileBlock||c.block)} / 请求　·　${sim?(ref?"参考参数":"校准样本"):c.reused?"复用同块大小的校准":"O_DIRECT"}</span></div><p>混合负载为读写各半，显示合计带宽。多次校准按各次结果取中位数。回放使用 QD 1。</p>${model}<div class="split">${bars(rows,"GiB_s","吞吐　·　GiB/s")}${bars(rows,"p99_ms","P99 延迟　·　ms")}</div>
  ${num(link.d2h_GiB_s)?`<div class="detail"><b>同尺寸主存拷贝</b><span>GPU → 主存　${fmt(link.d2h_GiB_s)} GiB/s · ${dur(link.d2h_ms)} ms</span><span>主存 → GPU　${fmt(link.h2d_GiB_s)} GiB/s · ${dur(link.h2d_ms)} ms</span></div>`:""}
- ${all.some(r=>r.count<100)?note("部分校准项少于 100 个请求，P99 可能接近样本最大值。建议增加请求数后再判断尾延迟。",true):""}
+ ${ref?note("参考值由实验者提供，未在本轮重新测量。P99 的参考块大小假定为 256 MiB。"):all.some(r=>r.count<100)?note("校准样本少于 100 时，P99 接近样本最大值，无法可靠描述尾延迟。",true):""}
  <details><summary>查看延迟分布与样本数</summary>${table(["负载","QD","重复","请求数","GiB/s","P50 ms","P95 ms","P99 ms"],c.bandwidth.map(r=>tr([e(r.profile)+" · "+e(r.op),r.qd,r.rep,r.count,fmt(r.GiB_s,3),dur(r.p50_ms),dur(r.p95_ms),dur(r.p99_ms)])))}</details></section>`
 }
 function sweep(rows){
@@ -224,7 +239,7 @@ function sweep(rows){
  for(let v of xs)s+=text(x(v),235,v===0?"按需":v+" 层",M,"middle");
  for(let p of ["last","uniform","longest","first"]){
  const rr=rows.filter(r=>r.policy===p).sort((a,b)=>a.lead-b.lead);if(!rr.length)continue;
- if(p==="longest"&&mode!=="live"&&rr.every(r=>r.same_as_first&&rows.some(a=>a.policy==="first"&&a.lead===r.lead&&a.stall_sum_ms===r.stall_sum_ms))){same=true;continue}
+ if(p==="longest"&&!["live","dram"].includes(mode)&&rr.every(r=>r.same_as_first&&rows.some(a=>a.policy==="first"&&a.lead===r.lead&&a.stall_sum_ms===r.stall_sum_ms))){same=true;continue}
  const col=colors[p],width=p==="first"?4.8:3.5;
  keys.push([col,pol[p]]);s+=path(rr.map(r=>[x(r.lead),y(r.stall_sum_ms)]),col,p==="longest"?"5 3":"");
  for(let r of rr)s+=`<g data-pick="${active.summary.indexOf(r)}" style="cursor:pointer"><title>${pol[p]} · 提前 ${r.lead} 层 · ${dur(r.stall_sum_ms)} ms</title><circle cx="${x(r.lead)}" cy="${y(r.stall_sum_ms)}" r="${r===active.summary[scenario]?7:width}" fill="${col}" stroke="white" stroke-width="1.2"/></g>`
@@ -252,27 +267,28 @@ function gantt(r,ix){
  });
  const worst=rows.reduce((a,b)=>a.stall_ms>=b.stall_ms?a:b);
  return fig("requests",`${policy(r)} · ${leadName(r)} · 分层 I/O 时间线（ms）`,svg(s,34+22*rows.length),
- legend([[B,"SSD 写入"],[T,"SSD 读取"],[I,"反向需用时刻"],[O,"预计等待"]]))+
+ legend([[B,r.mode==="live"?"SSD 写入":"模拟写入"],[T,r.mode==="live"?"SSD 读取":"模拟读取"],[I,"反向需用时刻"],[O,"预计等待"]]))+
  `<div class="detail">${worst.stall_ms>0?`<b>等待最长 · 第 ${worst.loop} 轮第 ${worst.layer} 层</b><span>反向需用 ${dur(worst.shifted_need_ms)} ms</span><span>预计就绪 ${dur(worst.gpu_ready_ms)} ms</span><span class="late">等待 ${dur(worst.stall_ms)} ms</span>`:"<b>本组所有输入均预计按时就绪</b>"}<span>${rows.length} 份输入</span></div><p>按反向访问顺序排列。竖线已包含此前等待带来的顺延，× 标记非独占或释放未确认的输入。极短请求至少绘制 2 个单位宽，悬停查看具体时间。</p>`
 }
 function replay(){
  const c=active,s=c.summary;if(!s.length)return;
- const modes=["live","mean","p99"].filter(m=>s.some(x=>x.mode===m));
+ const modes=["dram","live","mean","p99"].filter(m=>s.some(x=>x.mode===m));
  if(!modes.includes(mode))mode=modes[0];
  const sets=[...new Set(s.filter(x=>x.mode===mode).map(x=>x.run))];
  if(!sets.includes(curve))curve=sets[0];
  const rows=s.filter(v=>v.mode===mode&&v.run===curve).sort((a,b)=>a.lead-b.lead||a.policy.localeCompare(b.policy));
  if(!rows.includes(s[scenario]))scenario=s.indexOf(rows.find(x=>x.policy==="first"&&x.lead===2)||rows.find(x=>x.policy==="first"&&x.lead>0)||rows[0]);
  const r=s[scenario];
- const explanation={live:"按训练时间线实际提交磁盘请求。GPU 已结束训练，等待、就绪时刻和显存收益由回放估算。",mean:"模拟每一次读写均耗时 QD 1 实测均值，主存拷贝使用中位数。",p99:"每次请求均使用对应 P99，表示压力情景。不能据此推断真实训练步的 P99。"};
+ const explanation={dram:"回放在主存中复制同尺寸数据并按读写带宽限速。等待时间和显存收益为估算，回放数据不会写入 SSD。",live:"按训练时间线实际提交磁盘请求。GPU 已结束训练，等待、就绪时刻和显存收益由回放估算。",mean:"使用 QD 1 的平均服务时间模型。主存拷贝使用中位数。",p99:"将每次请求都按对应尾延迟建模，仅作压力情景。不能据此推断真实训练步的 P99。"};
  const first=rows.filter(v=>v.policy==="first"&&v.lead>0),zero=first.find(v=>v.missed===0);
  const advice=first.length?(zero?`首轮策略中，已测点最早在提前 <b>${zero.lead} 层</b> 时实现零等待。`:`已测首轮预取深度下仍有延迟。最短预计等待为 <b>${dur(Math.min(...first.map(t=>t.stall_sum_ms)))} ms</b>。`):"";
  const actions=`<div class="ctrl"><label>数据来源<select id="mode">${opts(modes.map(m=>[m,modeName[m]]),mode)}</select></label>${sets.length>1?`<label>回放轮次<select id="curve">${opts(sets.map(v=>[v,v]),curve)}</select></label>`:""}</div>`;
  const sel=`<label>查看策略<select id="scenario">${opts(rows.map(v=>[s.indexOf(v),policy(v)+" · "+leadName(v)]),scenario)}</select></label>`;
- const reduced=num(r.estimated_reduction_MiB)?`<div class="detail"><span>峰值时已移出 GPU　<b>${bytes(r.released_at_peak_MiB)}</b></span><span>其中已写入 SSD　<b>${bytes(r.on_ssd_at_peak_MiB)}</b></span><span>整步峰值预计降低　<b>${bytes(r.estimated_reduction_MiB)}</b></span></div>`:"";
+ const reduced=num(r.estimated_reduction_MiB)?`<div class="detail"><span>峰值时已移出 GPU　<b>${bytes(r.released_at_peak_MiB)}</b></span><span>${r.mode==="live"?"其中已写入 SSD":"其中模拟写入完成"}　<b>${bytes(r.on_ssd_at_peak_MiB)}</b></span><span>整步峰值预计降低　<b>${bytes(r.estimated_reduction_MiB)}</b></span></div>`:"";
  const details=table(["策略","提前层数","单向数据量","预计超时数","预计等待 ms","步时增幅估计","预计峰值降幅"],rows.map(v=>tr([`<button data-pick="${s.indexOf(v)}">${policy(v)}</button>`,v.lead,bytes(v.each_way_MiB),`${v.missed} / ${v.selected}`,`<b class="${v.stall_sum_ms?"late":"good"}">${dur(v.stall_sum_ms)}</b>`,fmt(v.extra_pct,2)+"%",bytes(v.estimated_reduction_MiB)],`data-row="${s.indexOf(v)}" class="${v===r?"selected":""}"`)),"strategies");
  $("replay").innerHTML=`<div class="index">EXP 2　 /　PREFETCH</div><div class="row"><h2>预取能否赶上反向计算</h2>${actions}</div>
  <p>${explanation[mode]}　写缓冲 ${r.staging_slots} 份，预取缓冲 ${r.prefetch_slots} 份，计算时间倍率 ${r.compute_scale}×。</p>
+ ${r.copy_overruns?note("本组有 "+fmt(r.copy_overruns,0)+" 次主存复制本身已超过目标时延，请检查主存带宽。",true):""}
  ${advice?note(advice):""}${sweep(rows)}
  <div class="row" style="margin:16px 0"><span class="tag">${modeName[mode]}　·　QD 1</span>${sel}</div>
  ${reduced}${rows.length>6?`<details id="longrows"><summary>查看 ${rows.length} 组策略明细</summary>${details}</details>`:details}
@@ -285,12 +301,12 @@ function pickScenario(i){
  const op=$("longrows")?.open;scenario=i;replay();if(op&&$("longrows"))$("longrows").open=true
 }
 function render(i){
- active=groups[group][i];const c=active;mode="live";curve=1;scenario=-1;
+ active=groups[group][i];const c=active;mode=c.backend==="dram"?"dram":"live";curve=1;scenario=-1;
  $("cases").value=group;$("runs").innerHTML=opts(groups[group].map((x,j)=>[j,"第 "+x.run+" 次"+(ok(x)?"":(" · "+x.status))]),i);
  $("hardware").textContent=[c.model,c.device,c.dtype,c.head==="merged"?"合并投影":c.head?"逐轮投影":null].filter(Boolean).join("　·　")||"SSD 独立校准";
  $("mark").textContent=c.toy?"CPU 自检":c.status==="oom"?"OOM":c.tensors.length?c.tensors.length+" 个逻辑层":"磁盘数据";
  $("info").textContent=[c.seq?seq(c.seq)+" × Batch "+c.batch:"",c.loops?c.loops+" 轮":"","第 "+c.run+" 次",c.block?size(c.block)+" / 份":""].filter(Boolean).join(" · ");
- $("page").innerHTML=overview(c)+exp1(c)+disk(c)+(c.summary.length?'<section id="replay"></section>':"");
+ $("page").innerHTML=overview(c)+paired(c)+exp1(c)+disk(c)+(c.summary.length?'<section id="replay"></section>':"");
  inspect(layer);replay();
  document.querySelectorAll("nav a").forEach(a=>a.hidden=!$(a.hash.slice(1)));
 }
