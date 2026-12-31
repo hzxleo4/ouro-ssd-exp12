@@ -16,8 +16,8 @@ from pathlib import Path
 
 import torch
 
-from common import write_json
-from dram_ssd import DramStore, check_ram, host_memory, timing
+from ouro.common import write_json
+from storage.dram_ssd import DramStore, check_ram, host_memory, timing
 
 
 def byte_view(tensor):
