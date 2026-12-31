@@ -6,7 +6,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from run_b200 import package
+from ouro.common import package
 from visualize import collect, generate
 
 
