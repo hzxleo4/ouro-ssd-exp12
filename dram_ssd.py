@@ -181,13 +181,14 @@ class DramStore:
     def op(self, mode, slot, buf):
         if len(buf) != self.block or not 0 <= slot < self.slots or mode not in ("read", "write"):
             raise ValueError("Invalid DRAM operation")
-        offset = slot * self.block
+        # The worker must let the training thread keep issuing CUDA kernels
+        # during a large host copy. ctypes.memmove releases the Python GIL.
+        chunk = ctypes.c_ubyte * self.block
+        data = chunk.from_buffer(self.mem, slot * self.block)
+        stage = chunk.from_buffer(buf)
+        dst, src = (data, stage) if mode == "write" else (stage, data)
         finish = time.perf_counter() + self.times[mode] / 1000
-        with memoryview(self.mem) as view:
-            if mode == "write":
-                view[offset : offset + self.block] = buf
-            else:
-                buf[:] = view[offset : offset + self.block]
+        ctypes.memmove(dst, src, self.block)
         left = finish - time.perf_counter()
         if left < 0:
             self.overruns += 1
