@@ -18,6 +18,7 @@ from pathlib import Path, PurePosixPath
 
 TEMPLATE = Path(__file__).parent / "reports" / "checkpoints.html"
 STUDY_TEMPLATE = TEMPLATE.with_name("activations.html")
+PIPELINE_TEMPLATE = TEMPLATE.with_name("pipeline.html")
 LIMIT = 64 * 1024 * 1024
 PAIR = re.compile(r"^(r(\d+)_(.+)_s(\d+)_b(\d+))_exp[12]$")
 FIELDS = (
@@ -286,12 +287,16 @@ def generate(source, output=None):
         source.resolve(),
         TEMPLATE.resolve(),
         STUDY_TEMPLATE.resolve(),
+        PIPELINE_TEMPLATE.resolve(),
     ):
         raise ValueError("Choose a separate .html output path")
     data = collect(source)
     payload = json.dumps(data, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
     payload = payload.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-    template = (STUDY_TEMPLATE if "study" in data else TEMPLATE).read_text(encoding="utf-8")
+    template_file = STUDY_TEMPLATE if "study" in data else TEMPLATE
+    if data.get("study", {}).get("experiment") == "exp3_pipeline":
+        template_file = PIPELINE_TEMPLATE
+    template = template_file.read_text(encoding="utf-8")
     if template.count("<!--OURO_DATA-->") != 1:
         raise ValueError("Report template is incomplete")
     page = template.replace("<!--OURO_DATA-->", payload)
