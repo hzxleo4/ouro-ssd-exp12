@@ -9,10 +9,17 @@ import os
 import sys
 from pathlib import Path
 
-import dram_ssd as dram
-from common import GIB, MIB, meta, new_folder, write_csv, write_json
-from direct_io import Live, Scratch, benchmark, buffer, filesystem, ssd_directory
-from replay import Service, replay, select, validate
+from experiments.replay import Service, replay, select, validate
+from ouro.common import GIB, MIB, meta, new_folder, write_csv, write_json
+from storage import dram_ssd as dram
+from storage.direct_io import (
+    Live,
+    Scratch,
+    benchmark,
+    buffer,
+    filesystem,
+    ssd_directory,
+)
 
 
 def integers(value):
