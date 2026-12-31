@@ -1,0 +1,1263 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ouro · 训练激活实验</title>
+    <style>
+      :root {
+        --ink: #142940;
+        --dim: #526780;
+        --paper: #fff;
+        --rule: #dce4eb;
+        --wash: #f2f6f9;
+        --blue: #234fbf;
+        --cyan: #06766c;
+        --sand: #9c530d;
+        --danger: #ac3d3b;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f5f8fa;
+        color: var(--ink);
+        font:
+          15px/1.6 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          "PingFang SC",
+          "Microsoft YaHei",
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      main,
+      header > div {
+        width: min(1220px, 94vw);
+        margin: auto;
+      }
+      header {
+        border-bottom: 1px solid var(--rule);
+        background: white;
+      }
+      header > div,
+      .line {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      header > div {
+        min-height: 64px;
+        padding: 12px 0;
+      }
+      .brand {
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        font-size: 14px;
+        display: flex;
+        gap: 11px;
+        align-items: center;
+      }
+      .brand svg {
+        width: 34px;
+        height: 34px;
+      }
+      nav {
+        display: flex;
+        gap: 21px;
+      }
+      a {
+        color: var(--dim);
+        text-decoration: none;
+        font-size: 14px;
+      }
+      a:hover {
+        color: var(--blue);
+        text-decoration: underline;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h1 {
+        font-size: clamp(28px, 3vw, 40px);
+        line-height: 1.3;
+        letter-spacing: -0.025em;
+        margin: 5px 0 9px;
+      }
+      h2 {
+        font-size: 23px;
+        line-height: 1.4;
+        font-weight: 700;
+      }
+      h3 {
+        font-size: 16px;
+      }
+      p,
+      small,
+      .muted {
+        color: var(--dim);
+      }
+      small {
+        font-size: 13px;
+      }
+      b,
+      strong {
+        font-weight: 680;
+      }
+      .intro {
+        padding: 34px 0 22px;
+      }
+      .eyebrow {
+        font-weight: 700;
+        color: var(--cyan);
+        letter-spacing: 0.14em;
+        font-size: 12px;
+        margin-bottom: 6px;
+      }
+      .panel,
+      .tiles {
+        border: 1px solid var(--rule);
+        background: var(--paper);
+        border-radius: 14px;
+        margin-bottom: 20px;
+        box-shadow: 0 2px 3px #19374903;
+      }
+      .panel {
+        padding: 24px 26px;
+        scroll-margin: 12px;
+      }
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        overflow: hidden;
+      }
+      .tiles div {
+        padding: 17px 21px;
+        border-left: 1px solid var(--rule);
+      }
+      .tiles div:first-child {
+        border: 0;
+      }
+      .tiles b {
+        display: block;
+        font-size: clamp(21px, 2.2vw, 29px);
+        line-height: 1.4;
+        letter-spacing: -0.035em;
+        margin: 3px 0;
+        overflow-wrap: anywhere;
+      }
+      .tiles strong {
+        color: var(--cyan);
+      }
+      .note,
+      .warn {
+        background: #edf7f6;
+        color: #155950;
+        padding: 11px 15px;
+        border-radius: 8px;
+        font-size: 14px;
+        margin-top: 16px;
+      }
+      .warn {
+        background: #fff5e5;
+        color: #884910;
+      }
+      .bad {
+        color: var(--danger);
+      }
+      .good {
+        color: var(--cyan);
+      }
+      .heading {
+        margin-bottom: 18px;
+      }
+      .heading p {
+        margin-top: 6px;
+      }
+      .pill {
+        display: inline-block;
+        background: #e8f1fb;
+        padding: 4px 11px;
+        color: #244a8c;
+        border-radius: 5px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      button,
+      select {
+        font: inherit;
+        cursor: pointer;
+      }
+      button {
+        background: white;
+        border: 1px solid var(--rule);
+        padding: 7px 13px;
+        color: var(--dim);
+        border-radius: 7px;
+        font-size: 14px;
+      }
+      button:hover {
+        border-color: var(--blue);
+      }
+      button[aria-pressed="true"] {
+        background: #17385c;
+        color: white;
+        border-color: #17385c;
+      }
+      button:focus-visible,
+      .node:focus-visible {
+        outline: 3px solid #5289dd;
+        outline-offset: 2px;
+      }
+      .buttons {
+        display: flex;
+        gap: 7px;
+        flex-wrap: wrap;
+      }
+      .scroll {
+        overflow: auto;
+        max-width: 100%;
+      }
+      svg {
+        display: block;
+      }
+      .diagram {
+        min-width: 800px;
+        width: 100%;
+      }
+      .diagram text,
+      .chart text {
+        fill: var(--ink);
+        font:
+          14px -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          "Microsoft YaHei",
+          sans-serif;
+      }
+      .diagram .node {
+        cursor: pointer;
+      }
+      .diagram .node:hover rect,
+      .diagram .node.active rect {
+        stroke-width: 2.8;
+      }
+      .diagram .node text:first-of-type {
+        font-weight: 650;
+      }
+      .diagram text.small,
+      .chart .small {
+        font-size: 12px;
+        fill: var(--dim);
+      }
+      .diagram .math {
+        font-size: 21px;
+        fill: var(--dim);
+      }
+      .diagram .flow {
+        stroke: #8197ad;
+        stroke-width: 1.5;
+        fill: none;
+        marker-end: url(#arrow);
+      }
+      .diagram .edge {
+        fill: none;
+        stroke: #96aabe;
+        stroke-width: 1.3;
+        stroke-dasharray: 5 3;
+        marker-end: url(#arrow);
+      }
+      #focus {
+        padding: 17px 19px;
+        background: #f3f7fb;
+        border-radius: 10px;
+        margin-top: 5px;
+      }
+      #focus h3 {
+        margin-bottom: 4px;
+      }
+      #focus p {
+        font-size: 14px;
+      }
+      #focus table {
+        margin-top: 10px;
+      }
+      #focus td,
+      #focus th {
+        padding: 6px 12px;
+        background: transparent;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr;
+        gap: 36px;
+        margin: 22px 0;
+      }
+      .bars {
+        display: grid;
+        gap: 8px;
+        margin-top: 13px;
+      }
+      .bar {
+        display: grid;
+        grid-template-columns: 110px 1fr 96px 54px;
+        align-items: center;
+        gap: 10px;
+        font-size: 13.5px;
+      }
+      .track {
+        height: 11px;
+        border-radius: 3px;
+        background: #ecf1f5;
+        overflow: hidden;
+      }
+      .track span {
+        display: block;
+        height: 100%;
+        border-radius: 3px;
+      }
+      .bar b,
+      .bar small {
+        text-align: right;
+      }
+      .stack {
+        height: 14px;
+        display: flex;
+        overflow: hidden;
+        border-radius: 4px;
+        margin: 12px auto 10px;
+      }
+      .stack span {
+        height: 100%;
+      }
+      .legend {
+        display: flex;
+        align-items: center;
+        gap: 8px 18px;
+        flex-wrap: wrap;
+        color: var(--dim);
+        font-size: 13px;
+      }
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        margin-right: 6px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        white-space: nowrap;
+        font-size: 14px;
+      }
+      td,
+      th {
+        text-align: right;
+        padding: 11px 12px;
+        border-bottom: 1px solid #e4ebf2;
+      }
+      td:first-child,
+      th:first-child {
+        text-align: left;
+      }
+      th {
+        color: #4a5d73;
+        background: #f2f6fa;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      td:first-child {
+        font-weight: 600;
+      }
+      tr:last-child td {
+        border: 0;
+      }
+      tr.best td {
+        background: #ebf7f4;
+      }
+      tr.active td {
+        background: #eef4ff;
+      }
+      tbody tr:hover td {
+        background: #f4f8fc;
+      }
+      .chart {
+        width: 100%;
+        min-width: 690px;
+      }
+      .chart .axis {
+        stroke: var(--rule);
+      }
+      .chart .small {
+        font-size: 13px;
+      }
+      .chart .mark {
+        fill: #146e63;
+        font-weight: 700;
+      }
+      .subtle {
+        font-size: 13px;
+        margin-top: 13px;
+      }
+      .blocktitle {
+        margin: 22px 0 11px;
+      }
+      .spacer {
+        height: 15px;
+      }
+      .compact {
+        box-shadow: none;
+      }
+      .compact div {
+        padding: 13px 16px;
+      }
+      .compact b {
+        font-size: 22px;
+      }
+      .rule {
+        border-top: 1px solid var(--rule);
+        margin-top: 18px;
+        padding-top: 15px;
+      }
+      .foot {
+        padding: 6px 3px 25px;
+        font-size: 13px;
+        color: var(--dim);
+      }
+      code {
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+        background: var(--wash);
+        border-radius: 4px;
+        padding: 2px 4px;
+      }
+      details {
+        color: var(--dim);
+        margin-top: 15px;
+        font-size: 14px;
+      }
+      summary {
+        cursor: pointer;
+        color: var(--ink);
+        font-weight: 600;
+      }
+      details p {
+        margin: 9px 0;
+      }
+      @media (max-width: 940px) {
+        .tiles {
+          grid-template-columns: 1fr 1fr;
+        }
+        .tiles div:nth-child(3) {
+          border-left: 0;
+        }
+        .tiles div:nth-child(n + 3) {
+          border-top: 1px solid var(--rule);
+        }
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .panel {
+          padding: 20px;
+        }
+        .intro {
+          padding-top: 20px;
+        }
+      }
+      @media (max-width: 570px) {
+        .panel {
+          padding: 14px;
+        }
+        .tiles div {
+          padding: 12px;
+        }
+        .bar {
+          grid-template-columns: 90px 1fr 79px 44px;
+          gap: 5px;
+          font-size: 12px;
+        }
+        .bar small {
+          font-size: 12px;
+        }
+        h2 {
+          font-size: 19px;
+        }
+        .intro p {
+          font-size: 13px;
+        }
+        nav {
+          gap: 14px;
+        }
+        .brand {
+          font-size: 12px;
+        }
+        .brand svg {
+          width: 27px;
+          height: 27px;
+        }
+        .compact b {
+          font-size: 19px;
+        }
+        #focus {
+          padding: 12px;
+        }
+      }
+      @media print {
+        body {
+          background: white;
+        }
+        main {
+          width: 100%;
+        }
+        header,
+        .buttons {
+          display: none;
+        }
+        .panel,
+        .tiles {
+          box-shadow: none;
+        }
+        #cost,
+        #prefetch {
+          break-before: page;
+        }
+        .scroll {
+          overflow: visible;
+        }
+        .diagram,
+        .chart {
+          min-width: 0;
+        }
+        body,
+        td,
+        th {
+          font-size: 11px;
+        }
+        td,
+        th {
+          padding: 6px;
+        }
+        .grid {
+          grid-template-columns: 1fr 1fr;
+        }
+        .tiles {
+          grid-template-columns: repeat(4, 1fr);
+        }
+        * {
+          print-color-adjust: exact;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <span class="brand"
+          ><svg viewBox="0 0 36 36" aria-hidden="true">
+            <rect width="36" height="36" rx="10" fill="#163957" />
+            <path
+              d="M17 9H12A6 6 0 0 0 12 21H23M19 27H24A6 6 0 0 0 24 15H13"
+              fill="none"
+              stroke="#8ae3cb"
+              stroke-width="3"
+              stroke-linecap="round"
+            /></svg
+          >OURO &nbsp;/&nbsp; TRAINING LAB</span
+        >
+        <nav id="nav"></nav>
+      </div>
+    </header>
+    <main id="page"></main>
+    <script id="data" type="application/json">
+      <!--OURO_DATA-->
+    </script>
+    <script>
+      "use strict";
+      const S = JSON.parse(document.getElementById("data").textContent).study;
+      const P = S.policies || {},
+        B = P.none || {},
+        L = P.layer || {},
+        W = S.sweep || [],
+        D = S.decision || {},
+        IO = S.budget || {};
+      const $ = (id) => document.getElementById(id),
+        ok = Number.isFinite,
+        esc = (s) =>
+          String(s ?? "").replace(
+            /[&<>"']/g,
+            (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+          );
+      const n = (v, d = 1) =>
+        ok(v) ? v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—";
+      const signed = (v, d = 1) => (ok(v) ? (v > 0 ? "+" : "") + n(v, d) : "—"),
+        pct = (v, sign = false) => (ok(v) ? (sign ? signed(v) : n(v)) + "%" : "—");
+      const bytes = (v) =>
+        !ok(v)
+          ? "—"
+          : v === 0
+            ? "0 B"
+            : Math.abs(v) >= 2 ** 30
+              ? n(v / 2 ** 30, 2) + " GiB"
+              : Math.abs(v) >= 2 ** 20
+                ? n(v / 2 ** 20, 2) + " MiB"
+                : Math.abs(v) >= 1024
+                  ? n(v / 1024, 1) + " KiB"
+                  : n(v, 0) + " B";
+      const ms = (v) => (ok(v) ? n(v) + " ms" : "—"),
+        label = (l) => (l === -1 ? "同步" : l === 0 ? "按需" : ok(l) ? "提前 " + n(l, 0) + " 层" : "—");
+      const names = {
+        none: "不重算",
+        norm: "仅归一化",
+        attention: "仅注意力",
+        mlp: "仅 MLP",
+        tail: "仅输出端",
+        layer: "逐层重算",
+      };
+      const groups = [
+        ["检查点输入", "#5567b5", ["layer_input", "attn_input", "mlp_input", "tail_input"]],
+        ["归一化", "#2f73bc", ["norm1", "norm2", "norm3", "norm4", "exit_norm"]],
+        ["注意力", "#008578", ["qkv", "sdpa", "out_proj"]],
+        ["MLP", "#bc6a18", ["gate_up", "swiglu", "down"]],
+        ["循环与门控", "#9464bd", ["exit_gate", "mix"]],
+        ["输出与损失", "#b04a63", ["head", "loss"]],
+      ];
+      const tile = (k, v, h) => "<div><small>" + k + "</small><b>" + v + "</b><small>" + h + "</small></div>";
+      const note = (s, w = false) => '<div class="' + (w ? "warn" : "note") + '">' + s + "</div>";
+      const table = (head, rows) =>
+        '<div class="scroll"><table><thead><tr>' +
+        head.map((x) => "<th>" + x + "</th>").join("") +
+        "</tr></thead><tbody>" +
+        rows.join("") +
+        "</tbody></table></div>";
+      const row = (cols, style = "") =>
+        '<tr class="' + style + '">' + cols.map((x) => "<td>" + x + "</td>").join("") + "</tr>";
+      const sum = (p, ks) => ks.reduce((a, k) => a + (p.by_tag?.[k] || 0), 0);
+      const checks = (r) =>
+        r.status === "ok" ? "通过" : r.status === "oom" || r.status === "profile_oom" ? "显存不足" : "未完成";
+      const intro = () => {
+        $("nav").innerHTML =
+          '<a href="#memory">激活组成</a><a href="#cost">重算代价</a>' +
+          (S.exp3 ? '<a href="#prefetch">全量卸载</a>' : "");
+        let t =
+          '<section class="intro"><div class="eyebrow">OURO &nbsp;/&nbsp; ' +
+          (S.exp3 ? "ACTIVATIONS &amp; OFFLOADING" : "ACTIVATION STUDY") +
+          "</div><h1>训练激活与重算代价" +
+          (S.exp3 ? " · 全量卸载" : "") +
+          "</h1><p>" +
+          [
+            S.model,
+            S.device,
+            S.dtype,
+            "Seq " + n(S.seq, 0),
+            "Batch " + S.batch,
+            S.loops + " 轮 × " + (S.depth || "—") + " 层",
+            S.head + " head",
+            S.steps + " 次计时",
+          ]
+            .map(esc)
+            .join("　·　") +
+          "</p>";
+        if (S.toy)
+          t += note(
+            "CPU 小模型功能测试　用于检查图表和数值一致性。没有 GPU 显存读数，耗时与预取深度不能外推到 B200。",
+            true,
+          );
+        if (S.status !== "ok")
+          t += note(
+            "实验未全部完成。已保留有效数据，缺失基线时不估算增幅或隐藏率。 " + esc(S.error || S.status),
+            true,
+          );
+        t +=
+          '</section><div class="tiles">' +
+          tile("完整激活", bytes(B.saved_B), "前向保存 · 去重后") +
+          tile("不重算峰值", bytes(B.peak_B), "GPU 已分配显存") +
+          tile("逐层重算省下的激活", bytes(L.saved_delta_B), "重算后保留 " + bytes(L.saved_B)) +
+          tile("逐层重算耗时变化", pct(L.overhead_pct, true), "前向 + 反向 · 对比不重算") +
+          "</div>";
+        return t;
+      };
+      const nodes = [
+        [
+          "input",
+          "层输入",
+          ["layer_input"],
+          "逐层重算在层入口保存隐藏状态。原有第一轮卸载只选择这一类输入中的部分层。",
+        ],
+        ["n1", "RMSNorm 1", ["norm1"], "注意力之前的归一化。包含反向需要的输入、FP32 计算结果和统计量。"],
+        [
+          "q",
+          "Q / K / V",
+          ["qkv", "attn_input"],
+          "三个投影可共用同一份归一化结果。旋转位置编码的正弦、余弦常量另计。",
+        ],
+        ["a", "SDPA", ["sdpa"], "缩放点积注意力实际保存的张量。具体内容随注意力内核变化。"],
+        ["o", "输出投影", ["out_proj"], "注意力多头合并后供输出线性层反向使用的输入。"],
+        ["n2", "RMSNorm 2", ["norm2"], "注意力投影后的归一化，随后加回第一条残差。"],
+        ["n3", "RMSNorm 3", ["norm3"], "MLP 前的归一化，对应第一条残差相加后的隐藏状态。"],
+        ["gu", "Gate / Up", ["gate_up", "mlp_input"], "两条 FFN 投影支路的共享输入。"],
+        ["sw", "SiLU × Up", ["swiglu"], "门控支路的非线性和逐元素乘法所需的中间张量。"],
+        ["d", "Down", ["down"], "下投影使用的宽维输入。"],
+        ["n4", "RMSNorm 4", ["norm4"], "MLP 输出的归一化，随后加回第二条残差。"],
+        ["end", "轮末归一化", ["exit_norm"], "每轮最后一层输出归一化，传给下一轮和输出分支。"],
+        ["gate", "退出门控", ["exit_gate"], "计算各轮退出权重所用的隐藏状态。"],
+        ["mix", "跨轮权重", ["mix", "tail_input"], "将每轮退出概率组合成混合权重，输出端重算时也记录其入口。"],
+        ["head", "LM Head", ["head"], "各轮输出按权重合并。original 先投影再混合，merged 先混合再投影。"],
+        ["loss", "交叉熵", ["loss"], "包含交叉熵反向实际保存的浮点张量，整数标签不计入激活。"],
+      ];
+      const pos = [
+        [90, 81],
+        [239, 81],
+        [388, 81],
+        [537, 81],
+        [686, 81],
+        [835, 81],
+        [835, 208],
+        [686, 208],
+        [537, 208],
+        [388, 208],
+        [239, 208],
+        [239, 343],
+        [388, 343],
+        [537, 343],
+        [686, 343],
+        [835, 343],
+      ];
+      let current = "none",
+        focus = "sw";
+      function diagram(p) {
+        const path = (d, cl = "flow") => '<path d="' + d + '" class="' + cl + '"/>';
+        const plus = (x, y) =>
+          '<circle cx="' +
+          x +
+          '" cy="' +
+          y +
+          '" r="16" stroke="#96aabe" fill="#fff"/><text x="' +
+          x +
+          '" y="' +
+          (y + 7) +
+          '" text-anchor="middle" class="math">+</text>';
+        let s =
+          '<svg class="diagram" viewBox="0 0 1000 392" role="group" aria-label="单层计算图及跨轮输出"><defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path fill="#8197ad" d="M0 0L8 4L0 8Z"/></marker></defs>';
+        s += '<rect x="6" y="2" width="988" height="271" rx="12" fill="#f6f9fc"/>';
+        s += path("M90 51V24H952V63", "edge") + path("M952 98V208H900") + path("M952 126V257H90V226", "edge");
+        s += path("M900 81H934") + plus(952, 81) + path("M174 208H108") + plus(90, 208);
+        s += path("M90 191V113", "edge") + '<text class="small" x="100" y="155">下一层</text>';
+        s += path("M74 208H26V343H174") + path("M239 313V287H13V81H25", "edge");
+        s +=
+          '<text x="66" y="309" class="small">下一轮</text><text x="330" y="301" class="small">每轮结束后，各轮输出参与加权</text>';
+        s += path("M239 314V308H686V314", "edge");
+        for (const [x, dx, y, count] of [
+          [90, 149, 81, 5],
+          [835, -149, 208, 4],
+          [239, 149, 343, 4],
+        ]) {
+          for (let i = 0; i < count; i++) {
+            const from = x + i * dx,
+              sgn = Math.sign(dx);
+            s += path("M" + (from + 64 * sgn) + " " + y + "H" + (from + dx - 65 * sgn));
+          }
+        }
+        nodes.forEach(([id, title, keys], i) => {
+          const [x, y] = pos[i],
+            size = sum(p, keys),
+            k = keys.find((k) => p.by_tag?.[k]) || keys[0],
+            clr = groups.find((g) => g[2].includes(k))?.[1] || "#587592";
+          s +=
+            '<g tabindex="0" role="button" aria-label="' +
+            title +
+            " " +
+            bytes(size) +
+            '" class="node ' +
+            (id === focus ? "active" : "") +
+            '" data-node="' +
+            id +
+            '" transform="translate(' +
+            x +
+            " " +
+            y +
+            ')"><rect x="-63" y="-28" width="126" height="56" rx="8" fill="' +
+            (size ? clr : "#fff") +
+            '" fill-opacity="' +
+            (size ? "0.09" : "1") +
+            '" stroke="' +
+            (size || id === focus ? clr : "#bac9d7") +
+            '" ' +
+            (size ? "" : 'stroke-dasharray="4 3"') +
+            '/><text text-anchor="middle" y="-4">' +
+            title +
+            '</text><text text-anchor="middle" y="16" class="small">' +
+            (size ? bytes(size) : "无独占保存") +
+            "</text></g>";
+        });
+        return s + "</svg>";
+      }
+
+      function selectNode(id) {
+        focus = id;
+        const p = P[current],
+          [, name, ks, desc] = nodes.find((v) => v[0] === id),
+          sz = sum(p, ks);
+        const shapes = ks.flatMap((k) => Object.entries(p.shapes?.[k] || {}));
+        document.querySelectorAll(".node").forEach((g) => g.classList.toggle("active", g.dataset.node === id));
+        $("focus").innerHTML =
+          '<div class="line"><h3>' +
+          name +
+          "　" +
+          bytes(sz) +
+          '</h3><span class="pill">' +
+          (sz ? pct((100 * sz) / p.saved_B) : "无独占保存") +
+          "</span></div><p>" +
+          desc +
+          "</p>" +
+          (shapes.length
+            ? table(
+                ["精度与首次保存的形状", "独立存储数", "引用次数", "占用量"],
+                shapes
+                  .sort((a, b) => b[1].bytes - a[1].bytes)
+                  .map(([sh, v]) => row([esc(sh), n(v.count, 0), n(v.refs, 0), bytes(v.bytes)])),
+              )
+            : "<p>本策略下没有归到此节点的独立存储。这里可能在反向重算，也可能复用其他节点已有的张量。</p>");
+      }
+      function paint() {
+        const p = P[current],
+          t = p.saved_B;
+        const bar = (k, v, color) =>
+          '<div class="bar"><span>' +
+          k +
+          '</span><div class="track"><span style="width:' +
+          (100 * v) / t +
+          "%;background:" +
+          color +
+          '"></span></div><b>' +
+          bytes(v) +
+          "</b><small>" +
+          pct((100 * v) / t) +
+          "</small></div>";
+        $("tabs").innerHTML = Object.keys(names)
+          .filter((k) => P[k]?.saved_B)
+          .map(
+            (k) =>
+              '<button data-policy="' +
+              esc(k) +
+              '" aria-pressed="' +
+              (current === k) +
+              '">' +
+              names[k] +
+              "</button>",
+          )
+          .join("");
+        $("tabs")
+          .querySelectorAll("button")
+          .forEach(
+            (el) =>
+              (el.onclick = () => {
+                current = el.dataset.policy;
+                paint();
+              }),
+          );
+        $("graph").innerHTML = diagram(p);
+        document.querySelectorAll(".node").forEach((g) => {
+          g.onclick = () => selectNode(g.dataset.node);
+          g.onkeydown = (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              g.onclick();
+            }
+          };
+        });
+        const parts = groups
+          .map(([name, color, ks]) => [name, sum(p, ks), color])
+          .filter((r) => r[1] > 0)
+          .sort((a, b) => b[1] - a[1]);
+        $("distribution").innerHTML =
+          "<div><h3>" +
+          names[current] +
+          " · " +
+          bytes(t) +
+          '</h3><div class="bars">' +
+          parts.map((x) => bar(...x)).join("") +
+          '</div></div><div><h3>按循环轮次拆分</h3><div class="bars">' +
+          Object.entries(p.by_loop)
+            .map(([k, v]) =>
+              bar(k === "tail" ? "输出端" : "第 " + esc(k) + " 轮", v, k === "tail" ? "#b04a63" : "#48678c"),
+            )
+            .join("") +
+          "</div></div>";
+        $("capture").innerHTML =
+          n(p.save_calls, 0) +
+          " 次浮点激活保存，共 " +
+          n(p.allocations, 0) +
+          " 份独立存储。按首次保存的算子归类。" +
+          Object.entries(p.by_dtype || {})
+            .map(([k, v]) => esc(k) + " " + bytes(v))
+            .join("　·　");
+        if (!sum(p, nodes.find((v) => v[0] === focus)[2]))
+          focus = [...nodes].sort((a, b) => sum(p, b[2]) - sum(p, a[2]))[0][0];
+        selectNode(focus);
+      }
+      function memory() {
+        return '<section class="panel" id="memory"><div class="heading"><div class="eyebrow">01　/　ACTIVATION BREAKDOWN</div><h2>哪些激活需要留到反向？</h2><p>选择重算策略，再点计算节点查看张量明细。图中每个数值汇总全部层和轮次，虚线箭头表示残差或重复路径。</p></div><div class="buttons" id="tabs"></div><div id="distribution" class="grid"></div><div class="scroll" id="graph"></div><div id="focus"></div><p id="capture" class="subtle"></p><p class="subtle">共享切片和转置按底层存储去重。权重、输入 ID、标签、RoPE 常量和非浮点元数据单独处理。累计保存量和峰值显存的统计口径不同。</p></section>';
+      }
+      function cost() {
+        const items = Object.keys(names)
+          .map((k) => P[k])
+          .filter(Boolean);
+        const tab = table(
+          ["重算范围", "保留激活", "少保存", "峰值显存", "前向 ms", "反向 ms", "合计 ms", "耗时变化", "校验"],
+          items.map((p) =>
+            row(
+              [
+                names[p.policy],
+                bytes(p.saved_B),
+                bytes(p.saved_delta_B),
+                bytes(p.peak_B),
+                n(p.fwd_ms),
+                n(p.bwd_ms),
+                n(p.wall_ms),
+                pct(p.overhead_pct, true),
+                checks(p),
+              ],
+              p.policy === "layer" ? "active" : "",
+            ),
+          ),
+        );
+        const sel = items
+          .filter((r) => r.status === "ok" && r.saved_delta_B > 0 && r.policy !== "layer")
+          .sort((a, b) => b.saved_delta_B - a.saved_delta_B)[0];
+        return (
+          '<section class="panel" id="cost"><div class="heading"><div class="eyebrow">02　/　RECOMPUTATION</div><h2>重算节省多少显存，增加多少时间？</h2><p>每次只改变一种重算范围。各行相对同一个不重算基线，节省量和耗时变化不能跨行相加。</p></div>' +
+          tab +
+          (sel && B.wall_ms
+            ? note(
+                "单项重算中，" +
+                  names[sel.policy] +
+                  "减少的保存量最多，为 <b>" +
+                  bytes(sel.saved_delta_B) +
+                  "</b>。前向加反向耗时变化 <b>" +
+                  pct(sel.overhead_pct, true) +
+                  "</b>。" +
+                  (ok(sel.peak_delta_B) ? "实际峰值下降 " + bytes(sel.peak_delta_B) + "。" : ""),
+              )
+            : "") +
+          '<p class="subtle">归一化包含轮末归一化。注意力包含 QKV、位置旋转、注意力和输出投影。输出端包含跨轮混合、LM Head 与损失。逐层重算覆盖 Transformer block，保留轮末与输出端的计算图。</p><details><summary>前后向计时及数值误差</summary><p>固定权重和输入，AdamW 状态已初始化，参数更新不计时。每组预热 ' +
+          esc(S.warmup) +
+          " 步，取 " +
+          esc(S.steps) +
+          " 步耗时中位数和 GPU 分配峰值最大值。前向、反向分列计时，合计取同步后的整步墙钟时间。相对逐层重算参考步，loss 绝对差不超过 10⁻⁴，抽样梯度相对 L2 误差不超过 5%。</p>" +
+          table(
+            ["策略", "最快 ms", "最慢 ms", "峰值下降", "Loss 绝对差", "梯度相对误差"],
+            items.map((p) =>
+              row([
+                names[p.policy],
+                n(p.min_ms),
+                n(p.max_ms),
+                bytes(p.peak_delta_B),
+                n(p.loss_abs, 6),
+                n(p.grad_rel, 6),
+              ]),
+            ),
+          ) +
+          "</details></section>"
+        );
+      }
+      function curve() {
+        const bars = W.filter((r) => r.status === "ok");
+        if (!bars.length) return "";
+        let mx = Math.max(...bars.map((r) => r.wall_ms), B.wall_ms || 0, L.wall_ms || 0) * 1.18;
+        let wid = Math.max(980, bars.length * 92 + 80),
+          gap = (wid - 82) / bars.length,
+          top = (ms) => 235 - (ms / mx) * 195;
+        let s =
+          '<svg class="chart" style="min-width:' +
+          Math.min(wid, Math.max(690, bars.length * 73)) +
+          'px" viewBox="0 0 ' +
+          wid +
+          ' 285" role="img" aria-label="不同预取深度的前向加反向耗时"><text x="5" y="18" class="small">毫秒</text>';
+        for (let i = 0; i < 5; i++) {
+          const val = (mx * i) / 4,
+            y = top(val);
+          s +=
+            '<line class="axis" x1="63" x2="' +
+            (wid - 12) +
+            '" y1="' +
+            y +
+            '" y2="' +
+            y +
+            '"/><text x="54" y="' +
+            (y + 4) +
+            '" class="small" text-anchor="end">' +
+            n(val, 0) +
+            "</text>";
+        }
+        for (const [v, c] of [
+          [B.wall_ms, "#23374f"],
+          [L.wall_ms, "#b76020"],
+        ]) {
+          if (ok(v))
+            s +=
+              '<line stroke-dasharray="6 5" stroke="' +
+              c +
+              '" stroke-width="2" x1="63" x2="' +
+              (wid - 12) +
+              '" y1="' +
+              top(v) +
+              '" y2="' +
+              top(v) +
+              '"/>';
+        }
+        bars.forEach((r, i) => {
+          const x = 67 + (i + 0.5) * gap,
+            y = top(r.wall_ms),
+            b = Math.min(54, gap * 0.58),
+            best = r.lead === D.best,
+            c = best ? "#06766c" : r.lead === -1 ? "#8898aa" : "#5076c6";
+          s +=
+            '<rect x="' +
+            (x - b / 2) +
+            '" y="' +
+            y +
+            '" rx="4" width="' +
+            b +
+            '" height="' +
+            (235 - y) +
+            '" fill="' +
+            c +
+            '"/><text x="' +
+            x +
+            '" y="' +
+            (y - 9) +
+            '" paint-order="stroke" stroke="#fff" stroke-width="5" text-anchor="middle" class="' +
+            (best ? "mark" : "small") +
+            '">' +
+            n(r.wall_ms) +
+            '</text><text x="' +
+            x +
+            '" y="261" text-anchor="middle" class="' +
+            (best ? "mark" : "small") +
+            '">' +
+            label(r.lead) +
+            "</text>";
+        });
+        return (
+          '<div class="legend"><span><i class="dot" style="background:#06766c"></i>最快异步组</span><span><i class="dot" style="background:#23374f"></i>不卸载 · 不重算 ' +
+          ms(B.wall_ms) +
+          '</span><span><i class="dot" style="background:#b76020"></i>逐层重算 ' +
+          ms(L.wall_ms) +
+          '</span></div><div class="scroll">' +
+          s +
+          "</svg></div>"
+        );
+      }
+      function timeline(r) {
+        const t = r.timeline,
+          ops = t.ops,
+          end = Math.max(t.wall_ms, ...ops.map((a) => a[3]));
+        const x = (v) => 86 + (865 * v) / end;
+        let g = '<svg class="chart" viewBox="0 0 980 145" role="img" aria-label="写入、读取与反向首次使用时间">';
+        [
+          ["写到主存", 34],
+          ["读回设备", 72],
+          ["反向需要", 105],
+        ].forEach(([name, y]) => {
+          g +=
+            '<text x="4" y="' +
+            (y + 4) +
+            '" class="small">' +
+            name +
+            '</text><line x1="86" x2="951" y1="' +
+            y +
+            '" y2="' +
+            y +
+            '" class="axis"/>';
+        });
+        for (let i = 0; i <= 5; i++) {
+          const k = (i * end) / 5;
+          g += '<text x="' + x(k) + '" y="137" text-anchor="middle" class="small">' + n(k, 0) + " ms</text>";
+        }
+        for (const [id, op, a, b, need] of ops) {
+          const write = op === "write",
+            title = (id > S.depth * S.loops ? "输出端" : "逻辑层 " + esc(id)) + " · " + ms(b - a);
+          g +=
+            '<rect rx="1.4" x="' +
+            x(a) +
+            '" width="' +
+            Math.max(1, x(b) - x(a)) +
+            '" height="20" y="' +
+            (write ? 24 : 62) +
+            '" fill="' +
+            (write ? "#526eb2" : "#06766c") +
+            '" stroke="white" stroke-width=".5"><title>' +
+            title +
+            "</title></rect>";
+          if (ok(need))
+            g +=
+              '<circle cx="' +
+              x(need) +
+              '" cy="105" r="3.5" fill="' +
+              (need < b ? "#c65338" : "#138565") +
+              '"><title>' +
+              title +
+              " · 读回余量 " +
+              ms(need - b) +
+              "</title></circle>";
+        }
+        $("timeplot").innerHTML =
+          '<div class="scroll">' +
+          g +
+          '</svg></div><p class="subtle">第 ' +
+          esc(t.step) +
+          " 步最接近本组中位数。绿色圆点表示首次请求时数据已经就绪，红色表示还需等待。横轴采用主机时钟，读回区间包含返回设备的拷贝。悬停可查看逻辑层。</p>";
+        $("timelinebuttons")
+          .querySelectorAll("button")
+          .forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.lead === r.lead)));
+      }
+
+      function prefetch() {
+        const best = W.find((r) => r.lead === D.best),
+          valid = W.filter((r) => r.status === "ok"),
+          t = S.transfer || {},
+          C = S.calibration || {};
+        const minimum = ok(D.minimum) ? label(D.minimum) : D.baseline_ok && D.tested ? "未达标" : "无法判断";
+        let s =
+          '<section class="panel" id="prefetch"><div class="heading"><div class="eyebrow">03　/　FULL ACTIVATION OFFLOAD</div><h2>提前多少层读回能减少等待？</h2><p>关闭全部重算，把完整激活按逻辑层写入限速主存。同步组逐次等待，按需组异步写入，到使用时才发起读回。</p></div>';
+        if (!valid.length)
+          return s + note("缺少有效的全量卸载计时，请检查主存容量、GPU 可用空间与运行日志。", true) + "</section>";
+        s +=
+          '<div class="tiles compact">' +
+          tile("单步单向搬运", bytes(t.arena_B), n(t.groups, 0) + " 组 · 含对齐填充") +
+          tile("最快异步组", label(D.best), ms(best?.wall_ms) + " · 前向 + 反向") +
+          tile("同步额外开销隐藏率", pct(best?.hidden_pct), "最快异步组 · 相对同步") +
+          tile("最浅达标深度", minimum, "相对常驻增幅 ≤ " + n(D.threshold_pct) + "%") +
+          "</div>" +
+          curve();
+        if (t.target_ms > B.wall_ms * (1 + D.threshold_pct / 100)) {
+          s += note(
+            "单通道带宽限制　仅模拟读写就需要 " +
+              ms(t.target_ms) +
+              "，超过常驻耗时 " +
+              ms(B.wall_ms) +
+              " 加上目标容差。即使传输与计算完全重叠，单靠加深预取也无法在该带宽下达标。",
+            true,
+          );
+        }
+        s +=
+          '<h3 class="blocktitle">实际传输时间线</h3><div class="buttons" id="timelinebuttons">' +
+          valid
+            .filter((r) => r.timeline)
+            .map((r) => '<button data-lead="' + esc(r.lead) + '">' + label(r.lead) + "</button>")
+            .join("") +
+          '</div><div id="timeplot"></div>';
+        s +=
+          '<h3 class="blocktitle">预取深度与实测开销</h3>' +
+          table(
+            [
+              "方式",
+              "前反向 ms",
+              "相对常驻",
+              "相对逐层重算",
+              "隐藏率",
+              "较按需节省 ms",
+              "峰值显存",
+              "峰值下降",
+              "校验",
+            ],
+            W.map((r) =>
+              row(
+                [
+                  label(r.lead),
+                  n(r.wall_ms),
+                  pct(r.overhead_pct, true),
+                  pct(r.vs_layer_pct, true),
+                  pct(r.hidden_pct),
+                  r.lead < 0 ? "—" : signed(r.prefetch_gain_ms),
+                  bytes(r.peak_B),
+                  bytes(r.peak_delta_B),
+                  checks(r),
+                ],
+                r.lead === D.best ? "best" : "",
+              ),
+            ),
+          );
+        s +=
+          '<p class="subtle">隐藏率 =（同步耗时 − 当前耗时）÷（同步耗时 − 常驻耗时）。常驻基线关闭重算。同步没有额外开销或常驻显存不足时留空。负值表示该方案比同步更慢，超过 100% 时请复测检查波动。</p>';
+        s +=
+          "<details><summary>查看主存复制、等待读写及数值校验</summary>" +
+          table(
+            [
+              "方式",
+              "写端等待 ms",
+              "读端等待 ms",
+              "未及时就绪 / 组数",
+              "模拟服务 ms",
+              "复制超时次数",
+              "梯度相对误差",
+              "Loss 绝对差",
+            ],
+            valid.map((r) =>
+              row([
+                label(r.lead),
+                n(r.write_wait_ms),
+                n(r.read_wait_ms),
+                n(r.late_groups) + " / " + n(r.read_groups, 0),
+                n(r.service_ms),
+                n(r.copy_overruns),
+                n(r.grad_rel, 6),
+                n(r.loss_abs, 6),
+              ]),
+            ),
+          ) +
+          "<p>等待读写以主机线程计时，可能与 GPU 工作重叠，不能直接相加解释整步增幅。同步组还包含显式设备同步。读组第一次被请求时未完成即计一次未及时就绪。</p></details>";
+        if (valid.some((r) => r.copy_overruns > 0))
+          s += note("部分主存复制本身慢于设定的 SSD 时间。实际模拟速度可能偏低，超时次数见上方明细。", true);
+        const title =
+          { probe: "本次 SSD 短测", file: "复用已保存的校准", reference: "B200 固定参考" }[C.source] || "无";
+        const rates = (C.summary || [])
+          .filter((r) => r.profile !== "mixed" || r.op === "all")
+          .map((r) => esc({ read: "读", write: "写", mixed: "混合" }[r.profile]) + " " + n(r.GiB_s, 2) + " GiB/s")
+          .join("　·　");
+        s +=
+          '<div class="rule"><h3>校准与实际磁盘用量</h3><p class="subtle">' +
+          title +
+          "　·　" +
+          bytes(C.block_B) +
+          "　·　" +
+          rates +
+          '</p><p class="subtle">SSD 校准写入 ' +
+          bytes(IO.probe_write_B) +
+          "，读取 " +
+          bytes(IO.probe_read_B) +
+          "。激活写 SSD " +
+          bytes(IO.payload_ssd_write_B) +
+          "。模拟数据区和暂存区合计 " +
+          bytes(t.host_B) +
+          "。日志、结果与模型文件另计。</p>" +
+          '<p class="subtle">按 QD1 的分方向带宽限速，混合吞吐用于对照。本实验包含真实张量搬运、主存复制与等待，无法还原 SSD 并发队列、设备垃圾回收与持续写入的尾延迟。</p></div></section>';
+        return s;
+      }
+      const choices = Object.keys(names).filter((k) => P[k]?.saved_B);
+      current = choices[0];
+      $("page").innerHTML =
+        intro() +
+        (choices.length ? memory() + cost() : "") +
+        (S.exp3 ? prefetch() : "") +
+        '<div class="foot">Ouro　/　激活实验　　原始记录见 activations.csv、recompute.csv 和 steps.csv' +
+        (S.exp3 ? "，分层时间线见 transfers.csv，预取汇总见 prefetch.csv。" : "。") +
+        "</div>";
+      if (current) paint();
+      if ($("timelinebuttons")) {
+        const timed = W.filter((r) => r.timeline);
+        $("timelinebuttons")
+          .querySelectorAll("button")
+          .forEach((el) => (el.onclick = () => timeline(timed.find((r) => r.lead === +el.dataset.lead))));
+        if (timed.length) timeline(timed.find((r) => r.lead === D.best) || timed[0]);
+      }
+    </script>
+  </body>
+</html>
