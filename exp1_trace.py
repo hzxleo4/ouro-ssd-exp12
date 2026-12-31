@@ -24,6 +24,10 @@ from trace_hooks import Trace
 def cli():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model-dir", help="offline model folder, overrides OURO_MODEL_DIR in .env")
+    p.add_argument(
+        "--dram-profile",
+        help="also measure paired F+B with actual checkpoint transfers using an SSD profile",
+    )
     p.add_argument("--out", required=True, help="new output directory")
     p.add_argument("--seq", type=int)
     p.add_argument("--batch", type=int)
@@ -356,6 +360,11 @@ def run(a):
                 if tr:
                     baseline = stats.median(x["wall_ms"] for x in logs if x["role"] == "baseline")
                     save_trace(out / f"trace_{j:02d}", tr, env, row, baseline, link)
+        if a.dram_profile:
+            from train_dram import compare
+
+            stage.update(phase="train_dram")
+            compare(trainer, ids, a, flash, out)
         timed = [x for x in logs if x["role"] == "baseline"]
         stage.update(
             status="ok",
