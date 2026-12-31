@@ -2,7 +2,7 @@
 
 **[B200 完整运行指南](B200_GUIDE.md)** · 从克隆仓库、确认本地 SSD 和检查直接读写，到三次完整复测及 SSH 远程查看报告。
 
-在 Linux 服务器上运行。Exp 1 实际执行完整训练步，Exp 2 实际读写指定文件系统，再用训练时间线估计预取是否赶得上反向计算。两项实验分开执行，训练期间不把激活写盘。Exp 2 的 GPU 等待、节省显存及步时增量均为推算值。
+在 Linux 服务器上运行。默认先短测一次本地 SSD，再用主存模拟 SSD。Exp 1 实际训练并采集时间线，Exp 2 在 DRAM 中搬运同尺寸数据，估计等待时间及显存收益。加 `--train-dram` 可额外测量训练时真实 checkpoint 的主存传输。
 
 ## 一条命令跑完整实验并查看报告
 
@@ -12,9 +12,30 @@
 python3 run_b200.py --full
 ```
 
-`--full` 运行 4 个配置，每个配置独立重复 3 次，每次预热 3 步、计时 20 步，压力组 Batch 为 64。完整运行预计写入约 141 GiB。程序保存 HTML 和 ZIP，并启动 [本地报告服务](http://127.0.0.1:8765/)。远程访问时需要转发 8765 端口。批处理作业可追加 `--no-serve`。
+`--full` 运行 4 个配置，每个配置独立重复 3 次，每次预热 3 步、计时 20 步，压力组 Batch 为 64。整套只在开始时向 SSD 写 224 MiB、读 208 MiB 用于校准，重复运行共享这次校准。程序保存 HTML 和 ZIP，并启动 [本地报告服务](http://127.0.0.1:8765/)。远程访问时需要转发 8765 端口。批处理作业可追加 `--no-serve`。
 
-已有模型配置时，更新代码、安装依赖后只需执行一次 `python3 run_b200.py --configure-ssd`，按提示输入本地 SSD 的可写目录。此命令只检查并保存目录。
+已配置两个目录时，执行 `git pull --ff-only` 即可。只有模型配置时，安装依赖后执行一次 `python3 run_b200.py --configure-ssd`，按提示输入本地 SSD 的可写目录。此命令只检查并保存目录。
+
+## 控制 SSD 写入量
+
+| 操作 | 命令 | SSD 测试写入量 |
+|---|---|---:|
+| 短测一次并回放 | `python3 run_b200.py --full` | 224 MiB |
+| 同时测真实 checkpoint 在主存的移出与读回 | `python3 run_b200.py --full --train-dram` | 224 MiB |
+| 直接用已有 B200 参考值 | `python3 run_b200.py --full --train-dram --no-probe` | 0 |
+| 复用一次短测 | `python3 run_b200.py --full --ssd-profile /path/to/ssd_profile.json` | 0 |
+
+每条命令对应一次独立启动。写入量只计算基准测试的数据请求，不含模型下载、结果文件、日志、文件系统元数据或设备内部写放大。两个免校准选项均不需要 `SSD_DIR`。单独运行 `exp2_ssd.py` 时也遵守相同的读写规则。
+
+**短测与限速。** 程序使用 O_DIRECT、QD1、16 MiB 请求和一个 32 MiB 临时文件。预写两块并回读一块，再分别测 8 次纯写、8 次纯读和 8 次读写交替。合计写 14 块、读 13 块。校准结束即关闭文件。之后主存按方向模拟读写，目标时间等于数据量除以对应吞吐。先复制整个块，再等待剩余时间。若主存复制本身比目标更慢，会记录 `copy_overruns`。QD1 回放按先写后读调度，混合吞吐用于对照。
+
+**固定参考。** `--no-probe` 使用读 6.8、写 4.1、混合 5.24 GiB/s 和 P99 39、62、59 ms。按 256 MiB 为参考块的假设，平均读写目标约 36.76 和 60.98 ms。压力模拟按块大小线性缩放 P99，且下限为平均目标。短测只有 8 次请求，每组样本 P99 即最大值。小块外推不能复现持续大块写入、盘内 GC 或稳定尾延迟。需要复现实验时保存 `ssd_profile.json`。
+
+**实际训练对照。** `--train-dram` 在各个带回放的配置中追加一对使用相同输入和权重的前向与反向计算，均不更新参数，不混入原有 20 步统计。保留逐层重算，卸载首轮 24 份输入，反向提前 2 层取回。GPU 版用独立的 D2H 和 H2D 流、两个写缓冲、两个读缓冲和一个串行主存工作线程。传输实际 tensor，SSD 服务时间仍为模拟值。每次检查 loss 和抽样梯度。结果见各组 `train_dram.json` 与报告的训练对照区。单次差值需结合多次独立运行判断。
+
+**内存。** 256 MiB 压力组的回放数据及缓冲合计 6.25 GiB，实际训练对照的存储和四个缓冲合计 7 GiB。两个阶段顺序运行，另需给 PyTorch、权重和系统留空间。程序使用匿名内存，检测到系统启用交换空间时要求锁定数据区。空间不足或锁定失败时会停止，不会切换至 SSD。可降低 Batch，或对已有 trace 用 `--offline --no-probe` 做纯计算模拟。
+
+**高写入量的旧模式**仅在显式指定 `--backend ssd` 时运行。完整三轮约写 141 GiB。旧模式的 `--requests`、自定义 `--qds`、`--block-mib` 和 `--reps` 不用于默认短测。
 
 ## 首次准备
 
@@ -104,7 +125,7 @@ python visualize.py /path/to/results.zip -o report.html
 
 - 顶部切换配置和重复次数。概览按成功运行取中位数，OOM 状态单列。不完整的结果尽量保留。
 - 点击复用热力图查看层输入大小、前向结束时间、首次反向访问和 storage 释放观察区间。显存折线来自详细采集步，顶部基线峰值来自关闭采集的计时步。
-- 查看磁盘读写带宽和 P99 延迟，切换真实磁盘请求、平均延迟模拟和 P99 压力情景。点击曲线或表格查看对应的逐层 I/O 时间线。真实请求模式下的 GPU 等待与峰值降幅仍是估算。
+- 查看短测或参考数据，切换 DRAM 限速回放、平均延迟模拟和 P99 压力情景。点击曲线或表格查看对应的逐层 I/O 时间线。真实请求模式下的 GPU 等待与峰值降幅仍是估算。
 - 图表可以单独保存为 PNG，页面支持打印为 PDF。单独使用 `exp1_trace.py` 或 `exp2_ssd.py` 时，可把对应输出目录交给 `visualize.py`。
 
 ## B200 建议顺序
@@ -130,7 +151,7 @@ python run_b200.py --ssd-dir /mnt/nvme0 --stress-batch 0
 ```
 
 - `--quick` 只跑前两组。默认每组预热 3 步，另测 5 个纯训练步和 1 个详细采集步。重放只使用详细步。
-- 默认快速组临时文件最大 2 GiB，计划向文件系统写约 12.5 GiB。四组单次运行的临时文件最大 6 GiB，累计约 47 GiB。`--full` 三次累计约 141 GiB。数值不含模型下载、日志、SSD 内部写放大。增加重复数或单组请求数会增加写量。
+- 默认 `--quick` 和 `--full` 各自启动时只短测一次。增加 `--runs` 不增加本次校准写入量。
 - 每个配置独立进程。显存不足会写入 `status.json` 和 `baseline.csv`，跳过缺失的回放。校验组失败或其他错误会停止并打包已有结果。禁止把其他 GPU 的峰值当成本机峰值。
 - 默认强制 BF16 Flash SDPA 并先运行前反向探针。如果构建不支持，优先检查 GPU 和 PyTorch 环境。可单独用 `--attention auto` 作为另一组，让 PyTorch 选后端，注意峰值和步时可能变化。不要混合汇总。
 - 在目标磁盘空闲时测量，尽量固定 GPU 与 CPU/NUMA 绑定。用 `nvidia-smi topo -m`、`lsblk` 和 `findmnt` 核对拓扑与挂载。建议先检查容器是否真的挂入 NVMe 目录。
@@ -161,52 +182,46 @@ CUDA_VISIBLE_DEVICES=0 python exp1_trace.py --batch 16 --seq 1024 --loops 4 \
 ## Exp 2 单独运行
 
 ```bash
-# 完整校准、离线估计及按时间线发起真实 I/O
-python exp2_ssd.py --trace exp1_main/trace_00/trace.json \
-  --out exp2_main
+# 使用已有训练时间线，短测一次，DRAM 限速回放
+python exp2_ssd.py --trace exp1_main/trace_00/trace.json --out exp2_main
 
-# 只用已有结果重新计算，零 SSD 测试流量
-python exp2_ssd.py --trace exp1_main/trace_00/trace.json \
-  --reuse-bench exp2_main/calibration.json --offline \
-  --leads 0,2,4,8,16,32,64,96 --slots 8 --stage-slots 4 --out exp2_more_slots
+# 复用刚才的短测，提前 8 层预取
+python exp2_ssd.py --trace exp1_main/trace_00/trace.json --ssd-profile exp2_main/ssd_profile.json --lead 8 --out exp2_lead8
 
-# 只测 64 MiB 请求，无需模型或 PyTorch
-python exp2_ssd.py --bench-only --block-mib 64 \
-  --qds 1,2,4 --requests 128 --out nvme64
+# 只用已有结果重新计算，不产生 SSD 测试请求或分配整组 DRAM
+python exp2_ssd.py --trace exp1_main/trace_00/trace.json --reuse-bench exp2_main/calibration.json --offline --leads 0,2,4,8,16,32,64,96 --slots 8 --out exp2_offline
+
+# 只做小规模短测
+python exp2_ssd.py --bench-only --out probe
 ```
-
-**校准**　Python 标准库调用 Linux preadv/pwritev 和 O_DIRECT。每个线程最多一个在途请求，QD 表示上限。使用独占新建且立即解除文件名的普通临时文件，关闭描述符时释放空间。激活内容以预填随机数据替代。预写、fdatasync 和回读检查位于计时区外，不清系统缓存，不打开裸设备，不对已有文件写入。直接 I/O 不支持时失败，不自动切到 buffered I/O。容器、网络文件系统、虚拟磁盘或设备缓存仍可能改变测到的路径。
-
-纯读、纯写和读写各半的混合请求均记录服务时间及吞吐。默认 QD 1 和 4。64 MiB 时每项默认 32 个请求，256 MiB 时为 8 个。小样本 P99 常接近最大值，见 low_sample。正式测尾延迟可增加 `--requests` 和 `--reps`。指定更多请求将等比例增加临时空间和写入量。默认没有测长期稳态或 SSD 内部写放大。
 
 **回放**　固定每步选 24 份。first 选第一轮，uniform 在四轮各选第 1、5、9、13、17、21 层，longest 选时间窗口最长的 24 份，last 选末轮。same_as_first 为真表示与首轮选法一致。所有策略按同样的逻辑字节比较，额外引用的块只计流量，不计显存收益。
 
-- `mode=live` 在 CPU 上按时间戳真实发出 QD1 SSD 写和读，抽查读回内容。默认跑首轮按需读、首轮提前两层预取和均匀提前两层预取。可加 `--live-policies first,uniform,longest,last --lead 8 --live-reps 3`。首轮按需读取对照总会保留。
-- `mode=mean` 使用 QD1 的实测平均服务时间和主存复制中位数。大于 1 的 QD 只用于评估可用带宽，未代入串行回放。`mode=p99` 为每次请求套用对应 P99 的压力情景，不能当成训练步 P99。
+- `mode=dram` 使用限速主存。默认跑首轮按需读、首轮提前两层预取和均匀提前两层预取。可加 `--live-policies first,uniform,longest,last --lead 8 --live-reps 3`。首轮按需读取对照总会保留。
+- `mode=live` 是显式启用旧模式时的真实磁盘回放。`mode=mean` 和 `mode=p99` 都只计算时间线，后者用于压力分析，不能当成实际训练步 P99。
 - 按每层前向结束发起 D2H，主存写缓冲用完时源数据继续留在显存。所有写入先于读回。读取按实际反向首次访问顺序，最早从反向开始，提前层数按全部 96 层计。读回缓冲默认限制 2 份，第一次消费后释放一个名额。单独模拟 D2H、SSD、H2D 三条时间线。每次缺页等待都会顺延后面的计算截止时间，避免把同一次延迟重复累计。
-- GPU 在回放阶段不参与搬运。模型没有覆盖共享总线竞争、额外分配、碎片、动态调度和真实并发训练。live 中的 SSD 请求用时是真实测量，GPU 就绪时刻来自复制校准，HBM 收益依赖预测。Exp 3 才能给出实际加速和 OOM 改善。
-- `--offline` 只关闭真实回放。若不同时指定 `--reuse-bench`，仍会实际运行 SSD 校准。复用时须匹配请求大小。详细采集步明显比基线慢时，可用 `--scale 0.9` 等比例缩短计算时间做敏感性分析，建议按 baseline_median_ms 除以采集步 wall_ms 选取比例，并保留原始结果。
+- GPU 在 Exp 2 回放阶段不参与搬运。`--offline` 只关闭物理回放，仍需用 `--no-probe` 或已有校准文件才能跳过短测。若采集步明显更慢，可用 `--scale 0.9` 做敏感性分析。
 
 ## 第一次看结果
 
-从压缩包的 `baseline.csv` 和 `comparison.csv` 开始。筛选 mode 为 live，比较同一配置下的策略。
+从压缩包的 `baseline.csv` 和 `comparison.csv` 开始。默认筛选 mode 为 dram，比较同一配置下的策略。
 
 | 指标 | 如何读 |
 |---|---|
 | released_at_peak_MiB | 在原峰值区间内 D2H 已完成且 H2D 尚未开始的独占输入容量 |
-| on_ssd_at_peak_MiB | 上述容量中 SSD 写入也已完成的部分 |
+| on_ssd_at_peak_MiB | 上述容量中存储写入已完成的部分，DRAM 模式为模拟值 |
 | estimated_reduction_MiB | 对每个采样区间扣除全程不在 GPU 的独占块后，重新取最大峰值得到的预计降幅 |
 | missed、stall_sum_ms | 预计未赶上反向的请求数、累计新增等待 |
 | max_issue_lag_ms | 主机发起真实请求的最大延迟，过高时检查 CPU 干扰 |
 | same_as_first | 若最长复用间隔与首轮选出同一批，不据此主张轮次策略优于通用策略 |
 
-原始设备测量在 `bandwidth.csv` 和 `io_samples.csv`。相同请求大小的第二组会复用当轮校准，保留 calibration.json。逐请求回放在 `replay_layers.csv`，按 logical 对齐到 lifetimes.csv。计时单位 ms，容量用二进制 MiB/GiB。若首轮策略有明显容量收益且等待较小，再进入训练过程中真正异步搬运的原型实验。
+在结果根目录查看 `io_budget.json`、`ssd_profile.json`。短测的逐请求数据在 `probe_samples.csv`，吞吐汇总在 `probe_bandwidth.csv`。各 Exp 2 目录的 `replay_layers.csv` 包含逐请求时序。实际训练对照的 `train_dram.json` 在对应 Exp 1 目录中。
 
 ## 无 GPU 自检
 
 ```bash
 python -m unittest -v test_exp12
-python run_b200.py --toy
+python run_b200.py --toy --train-dram --no-probe
 ```
 
 单元测试使用缩小宽度的 24 层 × 4 轮模型、完整参数维度的 meta 结构检查和可手算的回放样例。toy 命令使用 6 层小模型与小文件，验证整个流程，结果不能代表 B200。Exp 2 可以独立于 PyTorch 运行。
