@@ -13,7 +13,7 @@ import torch.nn.functional as F
 from torch import nn
 from torch.utils.checkpoint import checkpoint
 
-ENV_FILE = Path(__file__).resolve().with_name(".env")
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 MODEL_KEY = "OURO_MODEL_DIR"
 MODEL = "ByteDance/Ouro-1.4B"
 REV = "574fa66cb8bf5abdc979642d01cf2b79b16bfab1"
@@ -165,22 +165,67 @@ class Block(nn.Module):
         ):
             setattr(self, name, Norm(h, c["rms_norm_eps"]))
 
-    def forward(self, x, cos, sin):
-        b, s, h = x.shape
-        a, m = self.self_attn, self.mlp
-        u = self.input_layernorm(x)
+    def attention(self, u, cos, sin, watch=None):
+        b, s, h = u.shape
+        a = self.self_attn
+        if watch:
+            watch.tag("qkv")
         q, k, v = (
             proj(u).view(b, s, self.n, self.d).transpose(1, 2)
             for proj in (a.q_proj, a.k_proj, a.v_proj)
         )
         q, k = rotate(q, cos, sin), rotate(k, cos, sin)
+        if watch:
+            watch.tag("sdpa")
         y = F.scaled_dot_product_attention(
             q.contiguous(), k.contiguous(), v.contiguous(), is_causal=True, dropout_p=0.0
         )
-        y = a.o_proj(y.transpose(1, 2).contiguous().view(b, s, h))
-        x = x + self.input_layernorm_2(y)
-        u = self.post_attention_layernorm(x)
-        return x + self.post_attention_layernorm_2(m.down_proj(F.silu(m.gate_proj(u)) * m.up_proj(u)))
+        if watch:
+            watch.tag("out_proj")
+        return a.o_proj(y.transpose(1, 2).contiguous().view(b, s, h))
+
+    def feed_forward(self, u, watch=None):
+        m = self.mlp
+        if watch:
+            watch.tag("gate_up")
+        gate, up = m.gate_proj(u), m.up_proj(u)
+        if watch:
+            watch.tag("swiglu")
+        z = F.silu(gate) * up
+        if watch:
+            watch.tag("down")
+        return m.down_proj(z)
+
+    def forward(self, x, cos, sin, policy="none", watch=None):
+        def norm(module, t, label):
+            if watch:
+                watch.tag(label)
+            return remat(module, t) if policy == "norm" else module(t)
+
+        u = norm(self.input_layernorm, x, "norm1")
+        if policy == "attention":
+            if watch:
+                watch.tag("attn_input")
+            y = remat(self.attention, u, cos, sin)
+        else:
+            y = self.attention(u, cos, sin, watch)
+        x = x + norm(self.input_layernorm_2, y, "norm2")
+        u = norm(self.post_attention_layernorm, x, "norm3")
+        if policy == "mlp":
+            if watch:
+                watch.tag("mlp_input")
+            z = remat(self.feed_forward, u)
+        else:
+            z = self.feed_forward(u, watch)
+        return x + norm(self.post_attention_layernorm_2, z, "norm4")
+
+
+POLICIES = ("none", "norm", "attention", "mlp", "tail", "layer")
+
+
+def remat(fn, *args):
+    # The pinned Ouro configuration has dropout disabled.
+    return checkpoint(fn, *args, use_reentrant=False, preserve_rng_state=False)
 
 
 class Ouro(nn.Module):
@@ -195,28 +240,62 @@ class Ouro(nn.Module):
         self.model.early_exit_gate = nn.Linear(h, 1)
         self.lm_head = nn.Linear(h, v, bias=False)
 
-    def forward(self, ids, loops, trace=None, head="original"):
+    def forward(self, ids, loops, trace=None, head="original", *, policy="layer", watch=None):
+        """The original Exp 1 path remains per-layer checkpointing by default."""
+        if policy not in POLICIES or (trace and policy != "layer"):
+            raise ValueError("The legacy input trace requires layer checkpointing")
+        if watch:
+            watch.tag("embedding")
         x = self.model.embed_tokens(ids)
         cos, sin = rope(x, self.cfg["head_dim"], self.cfg["rope_theta"])
+        if watch:
+            watch.constants(cos, sin)
         states, gates = [], []
+        depth = len(self.model.layers)
         for r in range(1, loops + 1):
             for j, block in enumerate(self.model.layers, 1):
+                idx = (r - 1) * depth + j
                 if trace:
                     trace.begin(x, r, j)
-                x = checkpoint(block, x, cos, sin, use_reentrant=False, preserve_rng_state=False)
+                if watch:
+                    watch.enter(idx)
+                if policy == "layer":
+                    x = remat(block, x, cos, sin)
+                else:
+                    x = block(x, cos, sin, policy, watch)
                 if trace:
                     trace.end()
-            x = self.model.norm(x)
+                if watch:
+                    watch.output(x, idx)
+            if watch:
+                watch.tag("exit_norm")
+            x = remat(self.model.norm, x) if policy == "norm" else self.model.norm(x)
             states.append(x)
+            if watch:
+                watch.tag("exit_gate")
             gates.append(self.model.early_exit_gate(x))
         if trace:
             trace.mark("backbone_end")
+        if watch:
+            watch.enter(depth * loops + 1)
+            watch.tag("tail_input" if policy == "tail" else "mix")
+        if policy == "tail":
+
+            def tail(*xs):
+                return self.readout(ids, xs[:loops], xs[loops:], head)
+
+            return remat(tail, *states, *gates)
+        return self.readout(ids, states, gates, head, trace, watch)
+
+    def readout(self, ids, states, gates, head, trace=None, watch=None):
         remain, prob = torch.ones_like(gates[0]), []
         for g in gates[:-1]:
             p = g.sigmoid()
             prob.append(p * remain)
             remain = remain * (1.0 - p)
         probs = torch.cat(prob + [remain], dim=-1)
+        if watch:
+            watch.tag("head")
         total = None
         for i, h in enumerate(states):
             piece = self.lm_head(h) if head == "original" else h
@@ -225,6 +304,8 @@ class Ouro(nn.Module):
         logits = self.lm_head(total) if head == "merged" else total
         if trace:
             trace.mark("projection_end")
+        if watch:
+            watch.tag("loss")
         labels = F.pad(ids, (0, 1), value=-100)[:, 1:].contiguous()
         return F.cross_entropy(logits.float().reshape(-1, logits.shape[-1]), labels.flatten())
 
