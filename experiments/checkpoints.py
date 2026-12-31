@@ -5,20 +5,24 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 import shlex
 import subprocess
 import sys
-import zipfile
 from datetime import datetime
 from pathlib import Path
 
-import dram_ssd as dram
-from common import GIB, MIB, new_folder, write_csv, write_json
-from direct_io import Scratch, buffer, filesystem, save_ssd_directory, ssd_directory
+from ouro.common import GIB, MIB, new_folder, package, sources, write_csv, write_json
+from storage import dram_ssd as dram
+from storage.direct_io import (
+    Scratch,
+    buffer,
+    filesystem,
+    save_ssd_directory,
+    ssd_directory,
+)
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parents[1]
 
 
 def cli(argv=None):
@@ -127,19 +131,6 @@ def launch(script, flags, log, allow_oom=False):
     return True
 
 
-def package(out, bundle):
-    # Only outputs generated under this new results directory. No weights or tensor contents.
-    with zipfile.ZipFile(bundle, mode="x", compression=zipfile.ZIP_DEFLATED) as z:
-        for entry in sorted(out.rglob("*")):
-            if (
-                entry.is_file()
-                and not entry.is_symlink()
-                and (entry.suffix in {".csv", ".json", ".log"} or entry == out / "report.html")
-            ):
-                z.write(entry, arcname=str(entry.relative_to(out.parent)))
-    print(f"Result archive: {bundle.resolve()}", flush=True)
-
-
 def main():
     a = cli()
     try:
@@ -159,9 +150,7 @@ def main():
         dict(
             args=vars(a),
             filesystem=fs,
-            source_sha256={
-                f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in HERE.glob("*.py")
-            },
+            source_sha256=sources(),
         ),
     )
     cases = [(1024, 4, "check"), (1024, 16, "main")]
